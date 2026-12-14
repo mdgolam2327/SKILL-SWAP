@@ -1,0 +1,2 @@
+-- SkillSwap: The Learning Arena — Development Seed Data
+-- Run after 001_initial_schema.sql in local/dev environments.
