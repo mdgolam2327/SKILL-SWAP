@@ -1,4 +1,6 @@
 import { randomUUID } from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
 import type {
   AuditLog,
   Booking,
@@ -255,6 +257,20 @@ const SEED_OFFER_TEMPLATES: SeedOfferTemplate[] = [
 
 export const STARTING_DEMO_CREDITS = 10;
 
+const SNAPSHOT_PATH = path.resolve(process.cwd(), '.demo-state.json');
+
+interface DemoSnapshot {
+  profiles: Array<[string, Profile]>;
+  wallets: Array<[string, Wallet]>;
+  ledger: CreditLedgerEntry[];
+  offers: Array<[string, SkillOffer]>;
+  slots: Array<[string, OfferTimeSlot]>;
+  bookings: Array<[string, Booking]>;
+  reviews: Array<[string, Review]>;
+  notifications: Notification[];
+  auditLogs: AuditLog[];
+}
+
 class DemoStore {
   public profiles = new Map<string, Profile>();
   public wallets = new Map<string, Wallet>();
@@ -267,7 +283,53 @@ class DemoStore {
   public auditLogs: AuditLog[] = [];
 
   constructor() {
-    this.reset();
+    if (!this.loadSnapshot()) {
+      this.reset();
+    }
+  }
+
+  public persist(): void {
+    if (process.env.NODE_ENV === 'test') return;
+    try {
+      const payload: DemoSnapshot = {
+        profiles: Array.from(this.profiles.entries()),
+        wallets: Array.from(this.wallets.entries()),
+        ledger: this.ledger,
+        offers: Array.from(this.offers.entries()),
+        slots: Array.from(this.slots.entries()),
+        bookings: Array.from(this.bookings.entries()),
+        reviews: Array.from(this.reviews.entries()),
+        notifications: this.notifications,
+        auditLogs: this.auditLogs,
+      };
+      fs.writeFileSync(SNAPSHOT_PATH, JSON.stringify(payload), 'utf8');
+    } catch {
+      // Ignore snapshot write failures on read-only filesystems
+    }
+  }
+
+  private loadSnapshot(): boolean {
+    if (process.env.NODE_ENV === 'test') return false;
+    try {
+      if (!fs.existsSync(SNAPSHOT_PATH)) return false;
+      const raw = fs.readFileSync(SNAPSHOT_PATH, 'utf8');
+      const parsed = JSON.parse(raw) as DemoSnapshot;
+      if (!Array.isArray(parsed.profiles) || !Array.isArray(parsed.offers)) {
+        return false;
+      }
+      this.profiles = new Map(parsed.profiles);
+      this.wallets = new Map(parsed.wallets);
+      this.ledger = parsed.ledger ?? [];
+      this.offers = new Map(parsed.offers);
+      this.slots = new Map(parsed.slots);
+      this.bookings = new Map(parsed.bookings);
+      this.reviews = new Map(parsed.reviews);
+      this.notifications = parsed.notifications ?? [];
+      this.auditLogs = parsed.auditLogs ?? [];
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   public reset(): void {
@@ -349,6 +411,8 @@ class DemoStore {
         created_at: new Date(now - (idx + 1) * 60_000).toISOString(),
       });
     });
+
+    this.persist();
   }
 
   public getOfferWithSlots(offerId: string): SkillOffer | null {

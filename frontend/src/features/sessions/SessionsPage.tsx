@@ -176,8 +176,8 @@ export function SessionsPage() {
             ) : (
               <div className="space-y-3">
                 {incoming.map((b) => {
-                  const hasStarted =
-                    Date.now() >= new Date(b.scheduled_at).getTime();
+                  const hasEnded =
+                    Date.now() >= new Date(b.end_at).getTime();
                   return (
                     <div
                       key={b.id}
@@ -213,17 +213,17 @@ export function SessionsPage() {
                               completeMutation.mutate(b.id);
                             }}
                             title={
-                              hasStarted
+                              hasEnded
                                 ? 'Mark session Completed and transfer credits'
-                                : 'Unlocks after scheduled start time passes'
+                                : 'Unlocks after scheduled end time passes'
                             }
                             className={`flex items-center gap-1 rounded-md border px-2.5 py-1 text-xs font-medium ${
-                              hasStarted
+                              hasEnded
                                 ? 'border-[#FF5E00]/50 bg-[#FF5E00]/20 text-[#FF5E00] hover:bg-[#FF5E00]/30'
                                 : 'border-slate-700 bg-slate-800/60 text-slate-400 hover:border-[#FF5E00]/40'
                             }`}
                           >
-                            {hasStarted ? (
+                            {hasEnded ? (
                               <Award className="h-3.5 w-3.5" />
                             ) : (
                               <Lock className="h-3.5 w-3.5" />

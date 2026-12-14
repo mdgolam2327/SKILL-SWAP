@@ -52,12 +52,17 @@ export function HudNavbar() {
 
   const resetMutation = useMutation({
     mutationFn: () =>
-      apiRequest<{ members: DemoMemberSummary[] }>('/api/demo/reset', {
-        method: 'POST',
-      }),
-    onSuccess: () => {
+      apiRequest<{ ok: boolean; members: DemoMemberSummary[] }>(
+        '/api/demo/reset',
+        {
+          method: 'POST',
+        }
+      ),
+    onSuccess: async (res) => {
       play('refund');
-      void queryClient.invalidateQueries();
+      queryClient.setQueryData(['demo-members'], { members: res.members });
+      await queryClient.invalidateQueries();
+      await queryClient.refetchQueries({ type: 'active' });
     },
     onError: () => {
       play('bookingFailed');

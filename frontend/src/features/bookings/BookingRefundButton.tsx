@@ -15,7 +15,7 @@ export function getRefundPreview(booking: Booking): {
   amount: number;
 } {
   const diffMs = new Date(booking.scheduled_at).getTime() - Date.now();
-  if (diffMs >= TWO_HOURS_MS) {
+  if (diffMs > TWO_HOURS_MS) {
     return { percentage: 100, amount: booking.credits_locked };
   }
   return { percentage: 50, amount: Math.floor(booking.credits_locked * 0.5) };

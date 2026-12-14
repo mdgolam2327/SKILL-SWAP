@@ -28,6 +28,7 @@ demoRouter.post('/reset', (_req, res) => {
     wallet: demoStore.wallets.get(profile.id)!,
   }));
   res.json({
+    ok: true,
     message: 'Demo Arena data reset to initial state',
     members,
   });

@@ -16,7 +16,7 @@ export interface BookingCreationContext {
   slot: Pick<OfferTimeSlot, 'id' | 'start_time' | 'end_time' | 'is_booked'>;
   learnerWallet: Pick<Wallet, 'available_credits'>;
   learnerActiveBookings: Array<
-    Pick<Booking, 'id' | 'scheduled_at' | 'end_at' | 'status'>
+    Pick<Booking, 'id' | 'offer_id' | 'scheduled_at' | 'end_at' | 'status'>
   >;
   now?: Date;
 }
@@ -84,6 +84,18 @@ export function validateBookingCreation(ctx: BookingCreationContext): void {
     (b) => b.status === 'Booked'
   );
 
+  // Prevent double-booking the same offer while an active booking exists
+  const sameOfferBooking = activeBooked.find(
+    (existing) => existing.offer_id === ctx.offer.id
+  );
+  if (sameOfferBooking) {
+    throw new BadRequestError(
+      'You already have an active Booked session for this skill offer',
+      'DOUBLE_BOOKING_SAME_OFFER',
+      { conflictingBookingId: sameOfferBooking.id }
+    );
+  }
+
   // Block 3: Max 3 active ('Booked') sessions
   if (activeBooked.length >= MAX_ACTIVE_BOOKINGS) {
     throw new BadRequestError(
@@ -120,8 +132,8 @@ export interface RefundCalculation {
 
 /**
  * 2-Hour Cancellation Rule:
- * - >= 2 hours before start_time -> 100% refund
- * - < 2 hours before start_time  -> 50% refund rounded down (e.g., 3 -> 1)
+ * - > 2 hours before start_time  -> 100% refund
+ * - <= 2 hours before start_time -> 50% refund rounded down (e.g., 3 -> 1)
  */
 export function calculateCancellationRefund(
   creditsLocked: number,
@@ -135,7 +147,7 @@ export function calculateCancellationRefund(
   const diffMs = scheduledAt.getTime() - cancelledAt.getTime();
   const hoursUntilSession = diffMs / (60 * 60 * 1000);
 
-  if (diffMs >= TWO_HOURS_MS) {
+  if (diffMs > TWO_HOURS_MS) {
     return {
       refundPercentage: 100,
       refundAmount: creditsLocked,
@@ -168,20 +180,20 @@ export function assertBookingTransition(
 
 /**
  * Mentor Completion Time Lock:
- * Mentors can mark a 'Booked' session as 'Completed' ONLY after its start time
- * has passed (now >= session.start_time), and never if 'Cancelled'.
+ * Mentors can mark a 'Booked' session as 'Completed' ONLY after its scheduled
+ * end time has passed (now >= session.end_at), and never if 'Cancelled'.
  */
 export function assertCompletionAllowed(
   status: BookingStatus,
-  scheduledAt: Date,
+  endAt: Date,
   now: Date = new Date()
 ): void {
   assertBookingTransition(status, ['Booked'], 'complete');
 
-  if (now.getTime() < scheduledAt.getTime()) {
+  if (now.getTime() < endAt.getTime()) {
     throw new BadRequestError(
-      'Cannot complete session before its scheduled start time has passed',
-      'SESSION_NOT_STARTED_YET'
+      'Cannot complete session before its scheduled end time has passed',
+      'SESSION_NOT_ENDED_YET'
     );
   }
 }

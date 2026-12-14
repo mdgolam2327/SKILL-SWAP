@@ -86,6 +86,7 @@ export class ReviewsService {
       created_at: new Date().toISOString(),
     });
 
+    demoStore.persist();
     return { review, averageRating, ratingCount };
   }
 }

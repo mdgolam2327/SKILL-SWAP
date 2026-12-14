@@ -100,18 +100,21 @@ describe('Booking Rules Engine (5 Validation Blocks & 2-Hour Rule)', () => {
           learnerActiveBookings: [
             {
               id: 'b1',
+              offer_id: 'offer-2',
               status: 'Booked',
               scheduled_at: '2026-12-16T08:00:00.000Z',
               end_at: '2026-12-16T09:00:00.000Z',
             },
             {
               id: 'b2',
+              offer_id: 'offer-3',
               status: 'Booked',
               scheduled_at: '2026-12-17T08:00:00.000Z',
               end_at: '2026-12-17T09:00:00.000Z',
             },
             {
               id: 'b3',
+              offer_id: 'offer-4',
               status: 'Booked',
               scheduled_at: '2026-12-18T08:00:00.000Z',
               end_at: '2026-12-18T09:00:00.000Z',
@@ -121,6 +124,30 @@ describe('Booking Rules Engine (5 Validation Blocks & 2-Hour Rule)', () => {
         }),
       (err: unknown) =>
         err instanceof BadRequestError && err.code === 'MAX_ACTIVE_BOOKINGS_REACHED'
+    );
+  });
+
+  it('rejects double-booking the same offer while an active booking exists', () => {
+    assert.throws(
+      () =>
+        validateBookingCreation({
+          learnerId: 'learner-1',
+          offer: { id: 'offer-1', mentor_id: 'mentor-1', credit_cost: 2, is_active: true },
+          slot: futureSlot,
+          learnerWallet: { available_credits: 10 },
+          learnerActiveBookings: [
+            {
+              id: 'b-same-offer',
+              offer_id: 'offer-1',
+              status: 'Booked',
+              scheduled_at: '2026-12-17T08:00:00.000Z',
+              end_at: '2026-12-17T09:00:00.000Z',
+            },
+          ],
+          now,
+        }),
+      (err: unknown) =>
+        err instanceof BadRequestError && err.code === 'DOUBLE_BOOKING_SAME_OFFER'
     );
   });
 
@@ -135,6 +162,7 @@ describe('Booking Rules Engine (5 Validation Blocks & 2-Hour Rule)', () => {
           learnerActiveBookings: [
             {
               id: 'b-overlap',
+              offer_id: 'offer-2',
               status: 'Booked',
               scheduled_at: '2026-12-15T10:30:00.000Z',
               end_at: '2026-12-15T11:30:00.000Z',
@@ -157,6 +185,7 @@ describe('Booking Rules Engine (5 Validation Blocks & 2-Hour Rule)', () => {
         learnerActiveBookings: [
           {
             id: 'b-non-overlap',
+            offer_id: 'offer-2',
             status: 'Booked',
             scheduled_at: '2026-12-15T11:00:00.000Z',
             end_at: '2026-12-15T12:00:00.000Z',
@@ -167,50 +196,50 @@ describe('Booking Rules Engine (5 Validation Blocks & 2-Hour Rule)', () => {
     );
   });
 
-  it('2-Hour Cancellation Rule: 100% refund when >= 2h before start, 50% rounded down when < 2h', () => {
+  it('2-Hour Cancellation Rule: 100% refund when > 2h before start, 50% rounded down when <= 2h', () => {
     const start = new Date('2026-12-15T12:00:00.000Z');
 
-    // Exactly 2 hours before -> 100% refund
+    // > 2 hours before (2h 01m) -> 100% refund
     const fullRefund = calculateCancellationRefund(
       3,
       start,
-      new Date('2026-12-15T10:00:00.000Z')
+      new Date('2026-12-15T09:59:00.000Z')
     );
     assert.equal(fullRefund.refundPercentage, 100);
     assert.equal(fullRefund.refundAmount, 3);
     assert.equal(fullRefund.penaltyAmount, 0);
 
-    // 1 hour before -> 50% rounded down (3 -> 1)
-    const halfRefund = calculateCancellationRefund(
+    // Exactly 2 hours before (<= 2h) -> 50% rounded down (3 -> 1)
+    const boundaryHalfRefund = calculateCancellationRefund(
       3,
       start,
-      new Date('2026-12-15T11:00:00.000Z')
+      new Date('2026-12-15T10:00:00.000Z')
     );
-    assert.equal(halfRefund.refundPercentage, 50);
-    assert.equal(halfRefund.refundAmount, 1);
-    assert.equal(halfRefund.penaltyAmount, 2);
+    assert.equal(boundaryHalfRefund.refundPercentage, 50);
+    assert.equal(boundaryHalfRefund.refundAmount, 1);
+    assert.equal(boundaryHalfRefund.penaltyAmount, 2);
   });
 
-  it('Mentor Completion Time Lock: blocks completion before start_time or if Cancelled', () => {
-    const start = new Date('2026-12-15T12:00:00.000Z');
+  it('Mentor Completion Time Lock: blocks completion before end_at or if Cancelled', () => {
+    const endAt = new Date('2026-12-15T13:00:00.000Z');
 
     assert.throws(
       () =>
         assertCompletionAllowed(
           'Booked',
-          start,
-          new Date('2026-12-15T11:59:59.000Z')
+          endAt,
+          new Date('2026-12-15T12:59:59.000Z')
         ),
       (err: unknown) =>
-        err instanceof BadRequestError && err.code === 'SESSION_NOT_STARTED_YET'
+        err instanceof BadRequestError && err.code === 'SESSION_NOT_ENDED_YET'
     );
 
     assert.throws(
       () =>
         assertCompletionAllowed(
           'Cancelled',
-          start,
-          new Date('2026-12-15T12:05:00.000Z')
+          endAt,
+          new Date('2026-12-15T13:05:00.000Z')
         ),
       (err: unknown) =>
         err instanceof BadRequestError && err.code === 'INVALID_BOOKING_STATE'
@@ -219,8 +248,8 @@ describe('Booking Rules Engine (5 Validation Blocks & 2-Hour Rule)', () => {
     assert.doesNotThrow(() =>
       assertCompletionAllowed(
         'Booked',
-        start,
-        new Date('2026-12-15T12:00:00.000Z')
+        endAt,
+        new Date('2026-12-15T13:00:00.000Z')
       )
     );
   });
@@ -265,13 +294,20 @@ describe('DemoStore Seed & Lifecycle Rules', () => {
     assert.equal(cancelled.booking.status, 'Cancelled');
     assert.equal(demoStore.slots.get(slot.id)?.is_booked, false);
 
-    // Re-book, simulate start time passed, complete, and submit single rating
+    // Re-book, verify completion blocked before end_at, then pass end_at, complete, and submit single rating
     const rebooked = await bookingService.createBooking('demo-aria', {
       offerId: offer.id,
       slotId: slot.id,
     });
+    await assert.rejects(
+      () => bookingService.completeBooking(rebooked.id, offer.mentor_id),
+      (err: unknown) =>
+        err instanceof BadRequestError && err.code === 'SESSION_NOT_ENDED_YET'
+    );
+
     const storedBooking = demoStore.bookings.get(rebooked.id)!;
-    storedBooking.scheduled_at = new Date(Date.now() - 60_000).toISOString();
+    storedBooking.scheduled_at = new Date(Date.now() - 120_000).toISOString();
+    storedBooking.end_at = new Date(Date.now() - 60_000).toISOString();
 
     await bookingService.completeBooking(rebooked.id, offer.mentor_id);
     assert.equal(demoStore.bookings.get(rebooked.id)?.status, 'Completed');

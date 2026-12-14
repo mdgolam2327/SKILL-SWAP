@@ -102,6 +102,7 @@ export class MentorService {
       created_at: new Date(now).toISOString(),
     });
 
+    demoStore.persist();
     return demoStore.getOfferWithSlots(offerId)!;
   }
 
@@ -141,6 +142,7 @@ export class MentorService {
       created_at: new Date().toISOString(),
     });
 
+    demoStore.persist();
     return demoStore.getOfferWithSlots(offerId)!;
   }
 }

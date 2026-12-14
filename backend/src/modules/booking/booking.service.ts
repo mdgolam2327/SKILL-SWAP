@@ -101,6 +101,7 @@ export class BookingService {
       created_at: new Date().toISOString(),
     });
 
+    demoStore.persist();
     return { ...booking };
   }
 
@@ -113,8 +114,8 @@ export class BookingService {
       );
     }
 
-    // Enforce start-time completion lock and disallow Cancelled bookings
-    assertCompletionAllowed(booking.status, new Date(booking.scheduled_at));
+    // Enforce end-time completion lock and disallow Cancelled bookings
+    assertCompletionAllowed(booking.status, new Date(booking.end_at));
 
     const release = await walletService.releaseEscrowToMentor(
       booking.learner_id,
@@ -147,6 +148,7 @@ export class BookingService {
       }
     );
 
+    demoStore.persist();
     return {
       booking: { ...booking },
       release,
@@ -213,6 +215,7 @@ export class BookingService {
       }
     );
 
+    demoStore.persist();
     return {
       booking: { ...booking },
       refund,

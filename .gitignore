@@ -19,6 +19,7 @@ build/
 *.db
 *.sqlite
 *.sqlite3
+.demo-state.json
 
 # Logs & OS Files
 *.log
