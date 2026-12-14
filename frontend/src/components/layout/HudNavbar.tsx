@@ -85,7 +85,7 @@ export function HudNavbar() {
                 SKILLSWAP
               </span>
               <span className="rounded border border-[#FF5E00]/50 bg-[#FF5E00]/15 px-2 py-0.5 font-mono text-[10px] font-bold text-[#FF5E00]">
-                ROLL NO: [YOUR_ROLL_NUMBER]
+                ROLL NO: 2601010051
               </span>
             </div>
             <div className="font-mono text-[10px] tracking-[0.2em] text-[#00F0FF]">
