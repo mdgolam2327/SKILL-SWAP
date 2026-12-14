@@ -1,8 +1,11 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Bot, Clock, Coins, Send, Sparkles, X } from 'lucide-react';
+import {
+  playAiResponseClick,
+  unlockAudioContext,
+} from '../../audio/AudioEngine.ts';
 import { HolographicCard } from '../../components/effects/HolographicCard.tsx';
-import { useSound } from '../../hooks/useSound.ts';
 import { apiRequest } from '../../lib/api.ts';
 import { useAuthStore } from '../../stores/useAuthStore.ts';
 import { useOverlayStore } from '../../stores/useOverlayStore.ts';
@@ -27,7 +30,6 @@ interface MentorMatchItem {
 export function AiMentorAssistant() {
   const { isOpen, close } = useAiAssistantDrawer();
   const activeMemberId = useAuthStore((s) => s.activeMemberId);
-  const { play } = useSound();
   const queryClient = useQueryClient();
 
   const [goal, setGoal] = useState('');
@@ -49,7 +51,7 @@ export function AiMentorAssistant() {
         }
       ),
     onSuccess: (res) => {
-      play('notification');
+      playAiResponseClick();
       setMatches(res.recommendations);
       if (res.recommendations.length === 0) {
         setStatusMsg({
@@ -61,7 +63,6 @@ export function AiMentorAssistant() {
       }
     },
     onError: (err) => {
-      play('bookingFailed');
       setStatusMsg({
         type: 'error',
         text: err instanceof Error ? err.message : 'AI Matchmaker unavailable',
@@ -76,8 +77,6 @@ export function AiMentorAssistant() {
         body: JSON.stringify(payload),
       }),
     onSuccess: (res) => {
-      play('bookingSuccess');
-      play('creditDeducted');
       setBookingOfferId(null);
       setSelectedSlotId('');
       setStatusMsg({
@@ -91,7 +90,6 @@ export function AiMentorAssistant() {
       void queryClient.invalidateQueries({ queryKey: ['notifications'] });
     },
     onError: (err) => {
-      play('bookingFailed');
       setStatusMsg({
         type: 'error',
         text: err instanceof Error ? err.message : 'Booking failed',
@@ -109,18 +107,17 @@ export function AiMentorAssistant() {
 
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        play('buttonClick');
         close();
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, close, play]);
+  }, [isOpen, close]);
 
   const handleAsk = (e: FormEvent) => {
     e.preventDefault();
     if (!goal.trim()) return;
-    play('buttonClick');
+    void unlockAudioContext();
     setStatusMsg(null);
     matchMutation.mutate(goal.trim());
   };
@@ -135,7 +132,6 @@ export function AiMentorAssistant() {
       <div
         aria-hidden="true"
         onClick={() => {
-          play('buttonClick');
           close();
         }}
         className={`absolute inset-0 bg-black/70 backdrop-blur-sm transition-opacity duration-300 ease-out ${
@@ -168,7 +164,6 @@ export function AiMentorAssistant() {
           <button
             type="button"
             onClick={() => {
-              play('buttonClick');
               close();
             }}
             aria-label="Close AI Mentor Assistant"
@@ -261,7 +256,6 @@ export function AiMentorAssistant() {
                       type="button"
                       disabled={isFullyBooked || isOwnOffer}
                       onClick={() => {
-                        play('buttonClick');
                         setBookingOfferId(item.offer.id);
                         setSelectedSlotId(openSlots[0]?.id ?? '');
                       }}
@@ -296,7 +290,6 @@ export function AiMentorAssistant() {
                       <button
                         type="button"
                         onClick={() => {
-                          play('buttonClick');
                           setBookingOfferId(null);
                         }}
                         className="flex-1 rounded border border-slate-700 py-1 text-xs text-slate-300"
@@ -307,7 +300,6 @@ export function AiMentorAssistant() {
                         type="button"
                         disabled={!selectedSlotId || bookMutation.isPending}
                         onClick={() => {
-                          play('buttonClick');
                           bookMutation.mutate({
                             offerId: item.offer.id,
                             slotId: selectedSlotId,

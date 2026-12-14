@@ -1,8 +1,11 @@
 import { useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Edit3, Plus, Power, Sparkles } from 'lucide-react';
+import {
+  playAiResponseClick,
+  unlockAudioContext,
+} from '../../audio/AudioEngine.ts';
 import { HolographicCard } from '../../components/effects/HolographicCard.tsx';
-import { useSound } from '../../hooks/useSound.ts';
 import { apiRequest } from '../../lib/api.ts';
 import { useAuthStore } from '../../stores/useAuthStore.ts';
 import type { SkillLevel, SkillOffer } from '../../types/domain.ts';
@@ -19,7 +22,6 @@ const CATEGORIES = [
 
 export function MentorDeskPage() {
   const activeMemberId = useAuthStore((s) => s.activeMemberId);
-  const { play } = useSound();
   const queryClient = useQueryClient();
 
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -72,7 +74,6 @@ export function MentorDeskPage() {
         body: JSON.stringify(payload),
       }),
     onSuccess: () => {
-      play('bookingSuccess');
       setStatusMessage(
         'Skill Station deployed with 3 upcoming time slots over the next 7 days!'
       );
@@ -80,7 +81,6 @@ export function MentorDeskPage() {
       invalidateOffers();
     },
     onError: (err) => {
-      play('bookingFailed');
       setStatusMessage(
         err instanceof Error ? err.message : 'Failed to create offer'
       );
@@ -100,13 +100,11 @@ export function MentorDeskPage() {
         body: JSON.stringify(payload),
       }),
     onSuccess: () => {
-      play('bookingSuccess');
       setStatusMessage('Skill Station updated.');
       resetForm();
       invalidateOffers();
     },
     onError: (err) => {
-      play('bookingFailed');
       setStatusMessage(err instanceof Error ? err.message : 'Update failed');
     },
   });
@@ -128,7 +126,7 @@ export function MentorDeskPage() {
         body: JSON.stringify({ notes }),
       }),
     onSuccess: ({ draft }) => {
-      play('notification');
+      playAiResponseClick();
       setTitle(draft.title);
       setDescription(draft.description);
       if (CATEGORIES.includes(draft.category)) {
@@ -145,7 +143,6 @@ export function MentorDeskPage() {
       setTimeout(() => setAiShimmer(false), 1200);
     },
     onError: (err) => {
-      play('bookingFailed');
       setStatusMessage(
         err instanceof Error ? err.message : 'AI generation failed'
       );
@@ -154,7 +151,6 @@ export function MentorDeskPage() {
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
-    play('buttonClick');
     const availabilityTags = tagsText
       .split(',')
       .map((t) => t.trim())
@@ -187,7 +183,6 @@ export function MentorDeskPage() {
   };
 
   const startEdit = (offer: SkillOffer) => {
-    play('buttonClick');
     setEditingId(offer.id);
     setTitle(offer.title);
     setDescription(offer.description);
@@ -251,7 +246,7 @@ export function MentorDeskPage() {
                 type="button"
                 disabled={aiNotes.trim().length < 5 || generateMutation.isPending}
                 onClick={() => {
-                  play('buttonClick');
+                  void unlockAudioContext();
                   generateMutation.mutate(aiNotes.trim());
                 }}
                 className="flex shrink-0 items-center justify-center gap-1.5 rounded-lg border border-[#00F0FF]/45 bg-[#00F0FF]/15 px-3 py-1.5 font-display text-[11px] font-bold text-[#00F0FF] uppercase transition hover:bg-[#00F0FF]/25 disabled:opacity-45"
@@ -391,7 +386,6 @@ export function MentorDeskPage() {
                 <button
                   type="button"
                   onClick={() => {
-                    play('buttonClick');
                     resetForm();
                   }}
                   className="rounded-lg border border-slate-700 px-4 py-2 text-xs text-slate-300 hover:bg-slate-800"
@@ -461,7 +455,6 @@ export function MentorDeskPage() {
                     <button
                       type="button"
                       onClick={() => {
-                        play('buttonClick');
                         updateMutation.mutate({
                           id: offer.id,
                           payload: { isActive: !offer.is_active },

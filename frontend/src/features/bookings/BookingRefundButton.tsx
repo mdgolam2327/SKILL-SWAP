@@ -1,5 +1,4 @@
 import { XCircle } from 'lucide-react';
-import { useSound } from '../../hooks/useSound.ts';
 import type { Booking } from '../../types/domain.ts';
 
 interface BookingRefundButtonProps {
@@ -26,7 +25,6 @@ export function BookingRefundButton({
   disabled = false,
   onCancel,
 }: BookingRefundButtonProps) {
-  const { play } = useSound();
   const preview = getRefundPreview(booking);
 
   return (
@@ -34,7 +32,6 @@ export function BookingRefundButton({
       type="button"
       disabled={disabled}
       onClick={() => {
-        play('buttonClick');
         onCancel(booking.id);
       }}
       title={`2-Hour Rule: cancelling now grants a ${preview.percentage}% refund (${preview.amount} CR)`}

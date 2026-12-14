@@ -1,8 +1,11 @@
 import { useState, type FormEvent } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import { ArrowUpDown, Filter, Layers, Search, Sparkles, X } from 'lucide-react';
+import {
+  playAiResponseClick,
+  unlockAudioContext,
+} from '../../audio/AudioEngine.ts';
 import { HolographicCard } from '../../components/effects/HolographicCard.tsx';
-import { useSound } from '../../hooks/useSound.ts';
 import { apiRequest } from '../../lib/api.ts';
 import type { SkillLevel, SkillOffer } from '../../types/domain.ts';
 
@@ -54,8 +57,6 @@ export function SmartSearchBar({
     useState<NaturalSearchFilters | null>(null);
   const [aiError, setAiError] = useState<string | null>(null);
 
-  const { play } = useSound();
-
   const smartSearchMutation = useMutation({
     mutationFn: (query: string) =>
       apiRequest<{ filters: NaturalSearchFilters; offers: SkillOffer[] }>(
@@ -66,13 +67,12 @@ export function SmartSearchBar({
         }
       ),
     onSuccess: (res) => {
-      play('notification');
+      playAiResponseClick();
       setAiError(null);
       setActiveFilters(res.filters);
       onAiResults(res.offers, res.filters);
     },
     onError: (err) => {
-      play('bookingFailed');
       setAiError(err instanceof Error ? err.message : 'AI Smart Search failed');
     },
   });
@@ -80,12 +80,11 @@ export function SmartSearchBar({
   const handleSmartSubmit = (e: FormEvent) => {
     e.preventDefault();
     if (!aiQuery.trim()) return;
-    play('buttonClick');
+    void unlockAudioContext();
     smartSearchMutation.mutate(aiQuery.trim());
   };
 
   const clearAiMode = () => {
-    play('buttonClick');
     setActiveFilters(null);
     setAiError(null);
     onAiResults(null, null);
@@ -103,7 +102,6 @@ export function SmartSearchBar({
         <button
           type="button"
           onClick={() => {
-            play('buttonClick');
             const next = !aiMode;
             setAiMode(next);
             if (!next) {
@@ -146,7 +144,6 @@ export function SmartSearchBar({
               aria-label="Filter by category"
               value={category}
               onChange={(e) => {
-                play('buttonClick');
                 onCategoryChange(e.target.value);
               }}
               className="w-full rounded-lg border border-slate-700/80 bg-[#07090E] py-2 pr-3 pl-9 text-sm text-white outline-none focus:border-[#00F0FF]"
@@ -167,7 +164,6 @@ export function SmartSearchBar({
               aria-label="Filter by level"
               value={level}
               onChange={(e) => {
-                play('buttonClick');
                 onLevelChange(e.target.value);
               }}
               className="w-full rounded-lg border border-slate-700/80 bg-[#07090E] py-2 pr-3 pl-9 text-sm text-white outline-none focus:border-[#00F0FF]"
@@ -187,7 +183,6 @@ export function SmartSearchBar({
               aria-label="Sort offers"
               value={sort}
               onChange={(e) => {
-                play('buttonClick');
                 onSortChange(e.target.value as OfferSortOption);
               }}
               className="w-full rounded-lg border border-slate-700/80 bg-[#07090E] py-2 pr-3 pl-9 text-sm text-white outline-none focus:border-[#00F0FF]"

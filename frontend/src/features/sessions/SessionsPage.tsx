@@ -2,7 +2,6 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Award, CalendarClock, Lock, Star, X } from 'lucide-react';
 import { HolographicCard } from '../../components/effects/HolographicCard.tsx';
-import { useSound } from '../../hooks/useSound.ts';
 import { apiRequest } from '../../lib/api.ts';
 import { useAuthStore } from '../../stores/useAuthStore.ts';
 import { useOverlayStore } from '../../stores/useOverlayStore.ts';
@@ -14,7 +13,6 @@ export function SessionsPage() {
   const activeOverlay = useOverlayStore((s) => s.activeOverlay);
   const openOverlay = useOverlayStore((s) => s.openOverlay);
   const closeOverlay = useOverlayStore((s) => s.closeOverlay);
-  const { play } = useSound();
   const queryClient = useQueryClient();
 
   const [feedback, setFeedback] = useState<{
@@ -35,14 +33,13 @@ export function SessionsPage() {
     if (!reviewTarget) return;
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        play('buttonClick');
         setReviewTarget(null);
         closeOverlay('review-modal');
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [reviewTarget, closeOverlay, play]);
+  }, [reviewTarget, closeOverlay]);
 
   const { data, isLoading } = useQuery({
     queryKey: ['bookings', activeMemberId],
@@ -65,9 +62,6 @@ export function SessionsPage() {
         release: { learnerXpAwarded: number; mentorXpAwarded: number };
       }>(`/api/bookings/${id}/complete`, { method: 'PATCH' }),
     onSuccess: (res) => {
-      play('sessionCompleted');
-      play('creditEarned');
-      play('levelUp');
       setFeedback({
         type: 'success',
         text: `Session completed! ${res.booking.credits_locked} CR transferred to mentor & +${res.release.mentorXpAwarded} / +${res.release.learnerXpAwarded} XP awarded.`,
@@ -75,7 +69,6 @@ export function SessionsPage() {
       invalidateAll();
     },
     onError: (err) => {
-      play('bookingFailed');
       setFeedback({
         type: 'error',
         text: err instanceof Error ? err.message : 'Completion failed',
@@ -90,7 +83,6 @@ export function SessionsPage() {
         refund: { refundPercentage: number; refundAmount: number };
       }>(`/api/bookings/${id}/cancel`, { method: 'PATCH' }),
     onSuccess: (res) => {
-      play('refund');
       setFeedback({
         type: 'success',
         text: `Session cancelled — ${res.refund.refundPercentage}% refund (${res.refund.refundAmount} CR) returned and slot reopened.`,
@@ -98,7 +90,6 @@ export function SessionsPage() {
       invalidateAll();
     },
     onError: (err) => {
-      play('bookingFailed');
       setFeedback({
         type: 'error',
         text: err instanceof Error ? err.message : 'Cancellation failed',
@@ -117,7 +108,6 @@ export function SessionsPage() {
         body: JSON.stringify(payload),
       }),
     onSuccess: (res) => {
-      play('bookingSuccess');
       setFeedback({
         type: 'success',
         text: `Rating submitted! Offer average rating updated to ${res.averageRating.toFixed(1)}★.`,
@@ -129,7 +119,6 @@ export function SessionsPage() {
       invalidateAll();
     },
     onError: (err) => {
-      play('bookingFailed');
       setFeedback({
         type: 'error',
         text: err instanceof Error ? err.message : 'Review failed',
@@ -144,7 +133,6 @@ export function SessionsPage() {
   const handleReviewSubmit = (e: FormEvent) => {
     e.preventDefault();
     if (!reviewTarget) return;
-    play('buttonClick');
     reviewMutation.mutate({
       bookingId: reviewTarget.id,
       rating,
@@ -233,7 +221,6 @@ export function SessionsPage() {
                           <button
                             type="button"
                             onClick={() => {
-                              play('buttonClick');
                               completeMutation.mutate(b.id);
                             }}
                             title={
@@ -324,7 +311,6 @@ export function SessionsPage() {
                         <button
                           type="button"
                           onClick={() => {
-                            play('buttonClick');
                             setReviewTarget(b);
                             openOverlay('review-modal');
                           }}
@@ -352,7 +338,6 @@ export function SessionsPage() {
       {reviewTarget && (
         <div
           onClick={() => {
-            play('buttonClick');
             setReviewTarget(null);
             closeOverlay('review-modal');
           }}
@@ -390,7 +375,6 @@ export function SessionsPage() {
                       key={star}
                       type="button"
                       onClick={() => {
-                        play('buttonClick');
                         setRating(star);
                       }}
                       className={`rounded-lg border px-3 py-1.5 font-mono text-xs ${

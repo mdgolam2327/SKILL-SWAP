@@ -12,7 +12,6 @@ import {
   X,
 } from 'lucide-react';
 import { HolographicCard } from '../../components/effects/HolographicCard.tsx';
-import { useSound } from '../../hooks/useSound.ts';
 import { apiRequest } from '../../lib/api.ts';
 import { useAuthStore } from '../../stores/useAuthStore.ts';
 import { useOverlayStore } from '../../stores/useOverlayStore.ts';
@@ -60,7 +59,6 @@ export function MarketplacePage() {
   const activeOverlay = useOverlayStore((s) => s.activeOverlay);
   const openOverlay = useOverlayStore((s) => s.openOverlay);
   const closeOverlay = useOverlayStore((s) => s.closeOverlay);
-  const { play } = useSound();
   const openAiDrawer = useAiAssistantDrawer().open;
   const queryClient = useQueryClient();
 
@@ -74,14 +72,13 @@ export function MarketplacePage() {
     if (!selectedOffer) return;
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        play('buttonClick');
         setSelectedOffer(null);
         closeOverlay('booking-modal');
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [selectedOffer, closeOverlay, play]);
+  }, [selectedOffer, closeOverlay]);
 
   const queryParams = new URLSearchParams();
   if (category !== 'All') queryParams.set('category', category);
@@ -104,8 +101,6 @@ export function MarketplacePage() {
         body: JSON.stringify(payload),
       }),
     onSuccess: (res) => {
-      play('bookingSuccess');
-      play('creditDeducted');
       setBookingFeedback({
         type: 'success',
         message: `Booked! ID: ${res.booking.id} · ${res.booking.credits_locked} CR deducted.`,
@@ -120,7 +115,6 @@ export function MarketplacePage() {
       void queryClient.invalidateQueries({ queryKey: ['notifications'] });
     },
     onError: (err) => {
-      play('bookingFailed');
       setBookingFeedback({
         type: 'error',
         message: err instanceof Error ? err.message : 'Booking failed',
@@ -131,7 +125,6 @@ export function MarketplacePage() {
   const handleConfirmBooking = (e: FormEvent) => {
     e.preventDefault();
     if (!selectedOffer || !selectedSlotId) return;
-    play('buttonClick');
     bookMutation.mutate({ offerId: selectedOffer.id, slotId: selectedSlotId });
   };
 
@@ -155,7 +148,6 @@ export function MarketplacePage() {
         <button
           type="button"
           onClick={() => {
-            play('buttonClick');
             openAiDrawer();
           }}
           className="flex shrink-0 items-center gap-2 rounded-xl border border-[#00F0FF]/45 bg-[#00F0FF]/15 px-4 py-2.5 font-display text-xs font-bold text-[#00F0FF] uppercase transition hover:bg-[#00F0FF]/25 glow-cyan"
@@ -303,7 +295,6 @@ export function MarketplacePage() {
                       type="button"
                       disabled={isFullyBooked || isOwnOffer}
                       onClick={() => {
-                        play('buttonClick');
                         setBookingFeedback(null);
                         setSelectedOffer(offer);
                         setSelectedSlotId(openSlots[0]?.id ?? '');
@@ -329,7 +320,6 @@ export function MarketplacePage() {
       {selectedOffer && (
         <div
           onClick={() => {
-            play('buttonClick');
             setSelectedOffer(null);
             closeOverlay('booking-modal');
           }}
@@ -347,7 +337,6 @@ export function MarketplacePage() {
               <button
                 type="button"
                 onClick={() => {
-                  play('buttonClick');
                   setSelectedOffer(null);
                   closeOverlay('booking-modal');
                 }}
@@ -390,7 +379,6 @@ export function MarketplacePage() {
                       value={slot.id}
                       checked={selectedSlotId === slot.id}
                       onChange={() => {
-                        play('buttonClick');
                         setSelectedSlotId(slot.id);
                       }}
                       className="accent-[#00F0FF]"
@@ -409,7 +397,6 @@ export function MarketplacePage() {
                 <button
                   type="button"
                   onClick={() => {
-                    play('buttonClick');
                     setSelectedOffer(null);
                     closeOverlay('booking-modal');
                   }}

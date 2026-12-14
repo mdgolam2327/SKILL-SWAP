@@ -1,225 +1,81 @@
-import { soundMap, type SoundName } from './soundMap.ts';
+let sharedAudioCtx: AudioContext | null = null;
 
-export type AudioChannel = 'master' | 'ui' | 'effects';
+function getAudioContext(): AudioContext | null {
+  if (typeof window === 'undefined') return null;
 
-export interface AudioVolumes {
-  masterVolume: number;
-  uiVolume: number;
-  effectsVolume: number;
+  if (!sharedAudioCtx) {
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext?: typeof AudioContext })
+        .webkitAudioContext;
+    if (!AudioCtx) return null;
+    sharedAudioCtx = new AudioCtx();
+  }
+
+  return sharedAudioCtx;
 }
-
-const clamp01 = (v: number): number => Math.min(1, Math.max(0, v));
 
 /**
- * Singleton procedural Web Audio engine with ui & effects GainNodes
- * routed into a master GainNode. Plays only transient UI clicks and
- * notification/feedback chimes (zero continuous background audio).
+ * Unlocks/resumes the shared AudioContext inside a user gesture handler
+ * (e.g., submitting an AI Mentor or AI Smart Search query).
  */
-export class AudioEngine {
-  private static instance: AudioEngine | null = null;
-
-  private ctx: AudioContext | null = null;
-  private masterGain: GainNode | null = null;
-  private uiGain: GainNode | null = null;
-  private effectsGain: GainNode | null = null;
-
-  private pinkNoiseBuffer: AudioBuffer | null = null;
-  private lastClickAt = 0;
-
-  private isEnabled = false;
-  private isMuted = false;
-  private volumes: AudioVolumes = {
-    masterVolume: 0.75,
-    uiVolume: 0.7,
-    effectsVolume: 0.8,
-  };
-
-  private constructor() {}
-
-  public static getInstance(): AudioEngine {
-    if (!AudioEngine.instance) {
-      AudioEngine.instance = new AudioEngine();
-    }
-    return AudioEngine.instance;
-  }
-
-  public isSupported(): boolean {
-    if (typeof window === 'undefined') return false;
-    return Boolean(
-      window.AudioContext ||
-        (window as unknown as { webkitAudioContext?: typeof AudioContext })
-          .webkitAudioContext
-    );
-  }
-
-  private ensureContext(): AudioContext | null {
-    if (!this.isSupported()) return null;
-
-    if (!this.ctx) {
-      const AudioCtx =
-        window.AudioContext ||
-        (window as unknown as { webkitAudioContext: typeof AudioContext })
-          .webkitAudioContext;
-      this.ctx = new AudioCtx();
-
-      this.masterGain = this.ctx.createGain();
-      this.uiGain = this.ctx.createGain();
-      this.effectsGain = this.ctx.createGain();
-
-      this.uiGain.connect(this.masterGain);
-      this.effectsGain.connect(this.masterGain);
-      this.masterGain.connect(this.ctx.destination);
-
-      this.applyVolumesImmediate(true);
-    }
-
-    return this.ctx;
-  }
-
-  private applyVolumesImmediate(instant = false): void {
-    if (!this.ctx || !this.masterGain || !this.uiGain || !this.effectsGain) {
-      return;
-    }
-    const now = this.ctx.currentTime;
-    const effectiveMaster = this.isMuted ? 0 : this.volumes.masterVolume;
-
-    if (instant) {
-      this.masterGain.gain.setValueAtTime(effectiveMaster, now);
-      this.uiGain.gain.setValueAtTime(this.volumes.uiVolume, now);
-      this.effectsGain.gain.setValueAtTime(this.volumes.effectsVolume, now);
-    } else {
-      this.masterGain.gain.setTargetAtTime(effectiveMaster, now, 0.015);
-      this.uiGain.gain.setTargetAtTime(this.volumes.uiVolume, now, 0.015);
-      this.effectsGain.gain.setTargetAtTime(this.volumes.effectsVolume, now, 0.015);
-    }
-  }
-
-  public syncState(state: {
-    isEnabled: boolean;
-    isMuted: boolean;
-    volumes: AudioVolumes;
-  }): void {
-    this.isEnabled = state.isEnabled;
-    this.isMuted = state.isMuted;
-    this.volumes = {
-      masterVolume: clamp01(state.volumes.masterVolume),
-      uiVolume: clamp01(state.volumes.uiVolume),
-      effectsVolume: clamp01(state.volumes.effectsVolume),
-    };
-
-    this.applyVolumesImmediate();
-  }
-
-  public async unlock(): Promise<boolean> {
-    const ctx = this.ensureContext();
-    if (!ctx) return false;
-
-    if (ctx.state === 'suspended') {
-      await ctx.resume();
-    }
-
-    this.applyVolumesImmediate(true);
-    return ctx.state === 'running';
-  }
-
-  public async enable(): Promise<boolean> {
-    this.isEnabled = true;
-    this.isMuted = false;
-    const running = await this.unlock();
-    if (running) {
-      this.dispatchSound('enableSound');
-    }
-    return running;
-  }
-
-  public disable(): void {
-    this.isEnabled = false;
-  }
-
-  public getChannelGain(channel: AudioChannel): GainNode | null {
-    switch (channel) {
-      case 'master':
-        return this.masterGain;
-      case 'ui':
-        return this.uiGain;
-      case 'effects':
-        return this.effectsGain;
-    }
-  }
-
-  public getPinkNoiseBuffer(): AudioBuffer | null {
-    const ctx = this.ctx;
-    if (!ctx) return null;
-    if (this.pinkNoiseBuffer) return this.pinkNoiseBuffer;
-
-    const length = ctx.sampleRate * 2;
-    const buffer = ctx.createBuffer(1, length, ctx.sampleRate);
-    const data = buffer.getChannelData(0);
-
-    let b0 = 0;
-    let b1 = 0;
-    let b2 = 0;
-    let b3 = 0;
-    let b4 = 0;
-    let b5 = 0;
-    let b6 = 0;
-
-    for (let i = 0; i < length; i++) {
-      const white = Math.random() * 2 - 1;
-      b0 = 0.99886 * b0 + white * 0.0555179;
-      b1 = 0.99332 * b1 + white * 0.0750759;
-      b2 = 0.96900 * b2 + white * 0.1538520;
-      b3 = 0.86650 * b3 + white * 0.3104856;
-      b4 = 0.55000 * b4 + white * 0.5329522;
-      b5 = -0.7616 * b5 - white * 0.0168980;
-      data[i] = (b0 + b1 + b2 + b3 + b4 + b5 + b6 + white * 0.5362) * 0.08;
-      b6 = white * 0.115926;
-    }
-
-    this.pinkNoiseBuffer = buffer;
-    return buffer;
-  }
-
-  private dispatchSound(name: SoundName): void {
-    const ctx = this.ctx;
-    if (!ctx || ctx.state !== 'running') return;
-
-    const channel: AudioChannel =
-      name === 'buttonClick' || name === 'navWhoosh' ? 'ui' : 'effects';
-    const bus = this.getChannelGain(channel);
-    if (!bus) return;
-
+export async function unlockAudioContext(): Promise<void> {
+  const ctx = getAudioContext();
+  if (!ctx) return;
+  if (ctx.state === 'suspended') {
     try {
-      soundMap[name](ctx, bus, this);
+      await ctx.resume();
     } catch {
-      // Never allow audio synthesis errors to crash UI components
+      // Ignore autoplay errors if blocked by browser policy
     }
-  }
-
-  public play(name: SoundName): void {
-    if (!this.isEnabled || this.isMuted) return;
-
-    if (name === 'buttonClick') {
-      const nowMs = Date.now();
-      if (nowMs - this.lastClickAt < 45) return;
-      this.lastClickAt = nowMs;
-    }
-
-    const ctx = this.ensureContext();
-    if (!ctx) return;
-
-    if (ctx.state === 'suspended') {
-      void ctx.resume().then(() => {
-        this.applyVolumesImmediate(true);
-        if (this.isEnabled && !this.isMuted) {
-          this.dispatchSound(name);
-        }
-      });
-      return;
-    }
-
-    this.dispatchSound(name);
   }
 }
 
-export const audioEngine = AudioEngine.getInstance();
+function triggerClickTone(ctx: AudioContext): void {
+  const now = ctx.currentTime;
+  const duration = 0.06;
+
+  const osc = ctx.createOscillator();
+  const gain = ctx.createGain();
+
+  osc.type = 'sine';
+  osc.frequency.setValueAtTime(820, now);
+  osc.frequency.exponentialRampToValueAtTime(920, now + duration);
+
+  gain.gain.setValueAtTime(0.0001, now);
+  gain.gain.linearRampToValueAtTime(0.25, now + 0.006);
+  gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+
+  osc.connect(gain);
+  gain.connect(ctx.destination);
+
+  osc.start(now);
+  osc.stop(now + duration + 0.01);
+}
+
+/**
+ * Plays a single subtle clicking chime (~60ms, 820Hz->920Hz, 0.25 gain)
+ * when a successful AI response arrives.
+ */
+export function playAiResponseClick(): void {
+  const ctx = getAudioContext();
+  if (!ctx) return;
+
+  if (ctx.state === 'suspended') {
+    void ctx
+      .resume()
+      .then(() => {
+        if (ctx.state === 'running') {
+          triggerClickTone(ctx);
+        }
+      })
+      .catch(() => {});
+    return;
+  }
+
+  try {
+    triggerClickTone(ctx);
+  } catch {
+    // Never crash UI on Web Audio errors
+  }
+}

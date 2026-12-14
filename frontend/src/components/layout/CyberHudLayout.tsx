@@ -8,10 +8,7 @@ import {
   Wallet,
 } from 'lucide-react';
 import { NavLink, Outlet, useLocation } from 'react-router';
-import { audioEngine } from '../../audio/AudioEngine.ts';
 import { AiMentorAssistant } from '../../features/ai-assistant/AiMentorAssistant.tsx';
-import { useSound } from '../../hooks/useSound.ts';
-import { useAudioStore } from '../../stores/useAudioStore.ts';
 import { useOverlayStore } from '../../stores/useOverlayStore.ts';
 import { ArenaCanvas } from '../effects/ArenaCanvas.tsx';
 import { HudNavbar } from './HudNavbar.tsx';
@@ -25,31 +22,12 @@ const NAV_ITEMS = [
 ];
 
 export function CyberHudLayout() {
-  const { play } = useSound();
   const { pathname } = useLocation();
-  const isEnabled = useAudioStore((s) => s.isEnabled);
-  const isMuted = useAudioStore((s) => s.isMuted);
   const closeOverlay = useOverlayStore((s) => s.closeOverlay);
 
   useEffect(() => {
     closeOverlay();
   }, [pathname, closeOverlay]);
-
-  useEffect(() => {
-    const handleGlobalClick = (e: MouseEvent) => {
-      if (!isEnabled || isMuted) return;
-      const target = e.target as HTMLElement | null;
-      const button = target?.closest('button');
-      if (button && !button.hasAttribute('disabled')) {
-        audioEngine.play('buttonClick');
-      } else {
-        void audioEngine.unlock();
-      }
-    };
-
-    document.addEventListener('click', handleGlobalClick, true);
-    return () => document.removeEventListener('click', handleGlobalClick, true);
-  }, [isEnabled, isMuted]);
 
   return (
     <div className="relative min-h-screen bg-[#07090E] text-slate-100">
@@ -72,7 +50,6 @@ export function CyberHudLayout() {
                   end={item.to === '/'}
                   onClick={() => {
                     closeOverlay();
-                    play('navWhoosh');
                   }}
                   className={({ isActive }) =>
                     `flex shrink-0 items-center gap-2.5 rounded-lg px-3 py-2.5 text-xs font-medium transition-all ${

@@ -8,7 +8,6 @@ import {
   Sparkles,
   Users,
 } from 'lucide-react';
-import { useSound } from '../../hooks/useSound.ts';
 import { apiRequest } from '../../lib/api.ts';
 import { useAuthStore } from '../../stores/useAuthStore.ts';
 import { useOverlayStore } from '../../stores/useOverlayStore.ts';
@@ -18,11 +17,9 @@ import type {
   Profile,
   Wallet as WalletType,
 } from '../../types/domain.ts';
-import { AudioControlDeck } from '../effects/AudioControlDeck.tsx';
 
 export function HudNavbar() {
   const { activeMemberId, setActiveMemberId } = useAuthStore();
-  const { play } = useSound();
   const notifRef = useRef<HTMLDivElement | null>(null);
   const notifOpen = useOverlayStore((s) => s.activeOverlay === 'notifications');
   const toggleOverlay = useOverlayStore((s) => s.toggleOverlay);
@@ -84,14 +81,11 @@ export function HudNavbar() {
         }
       ),
     onSuccess: async (res) => {
-      play('refund');
       queryClient.setQueryData(['demo-members'], { members: res.members });
       await queryClient.invalidateQueries();
       await queryClient.refetchQueries({ type: 'active' });
     },
-    onError: () => {
-      play('bookingFailed');
-    },
+    onError: () => {},
   });
 
   const members = membersData?.members ?? [];
@@ -173,7 +167,6 @@ export function HudNavbar() {
               onMouseDown={() => closeOverlay()}
               onFocus={() => closeOverlay()}
               onChange={(e) => {
-                play('navWhoosh');
                 closeOverlay();
                 setActiveMemberId(e.target.value);
               }}
@@ -202,7 +195,6 @@ export function HudNavbar() {
             type="button"
             disabled={resetMutation.isPending}
             onClick={() => {
-              play('buttonClick');
               closeOverlay();
               resetMutation.mutate();
             }}
@@ -217,7 +209,6 @@ export function HudNavbar() {
           <button
             type="button"
             onClick={() => {
-              play('buttonClick');
               toggleOverlay('ai-mentor');
             }}
             className="flex items-center gap-1.5 rounded-lg border border-[#00F0FF]/40 bg-[#00F0FF]/10 px-2.5 py-1.5 text-xs font-semibold text-[#00F0FF] transition hover:bg-[#00F0FF]/20"
@@ -226,13 +217,10 @@ export function HudNavbar() {
             <span className="hidden sm:inline">AI Mentor</span>
           </button>
 
-          <AudioControlDeck />
-
           <div ref={notifRef} className="relative">
             <button
               type="button"
               onClick={() => {
-                play('buttonClick');
                 toggleOverlay('notifications');
               }}
               aria-label="Notifications"

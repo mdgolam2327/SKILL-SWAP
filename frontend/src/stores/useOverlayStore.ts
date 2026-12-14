@@ -3,7 +3,6 @@ import { create } from 'zustand';
 export type OverlayId =
   | 'ai-mentor'
   | 'notifications'
-  | 'audio-mixer'
   | 'booking-modal'
   | 'review-modal';
 
