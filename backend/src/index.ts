@@ -15,8 +15,37 @@ import { walletRouter } from './modules/wallet/wallet.routes.ts';
 
 const app = express();
 
+const allowedOrigins = new Set<string>(
+  [
+    'http://localhost:5173',
+    'https://skill-swap-beta-jade.vercel.app',
+    ...(process.env.FRONTEND_URL ? process.env.FRONTEND_URL.split(',') : []),
+    ...(process.env.CORS_ORIGIN ? process.env.CORS_ORIGIN.split(',') : []),
+  ]
+    .map((o) => o.trim().replace(/\/+$/, ''))
+    .filter(Boolean)
+);
+
+const vercelPreviewRegex = /^https:\/\/([a-zA-Z0-9-]+\.)+vercel\.app$/;
+
 app.use(helmet());
-app.use(cors({ origin: env.CORS_ORIGIN }));
+app.use(
+  cors({
+    origin(origin, callback) {
+      if (!origin) {
+        callback(null, true);
+        return;
+      }
+      const normalized = origin.replace(/\/+$/, '');
+      if (allowedOrigins.has(normalized) || vercelPreviewRegex.test(normalized)) {
+        callback(null, true);
+        return;
+      }
+      callback(new Error(`Origin ${origin} not allowed by CORS`));
+    },
+    credentials: true,
+  })
+);
 app.use(express.json());
 app.use('/api', rateLimiter);
 
