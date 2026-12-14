@@ -5,7 +5,6 @@ import { audioEngine } from '../audio/AudioEngine.ts';
 export interface AudioPersistedState {
   isEnabled: boolean;
   masterVolume: number;
-  ambientVolume: number;
   uiVolume: number;
   effectsVolume: number;
   isMuted: boolean;
@@ -17,7 +16,6 @@ export interface AudioStore extends AudioPersistedState {
   setMuted: (muted: boolean) => void;
   toggleMute: () => void;
   setMasterVolume: (volume: number) => void;
-  setAmbientVolume: (volume: number) => void;
   setUiVolume: (volume: number) => void;
   setEffectsVolume: (volume: number) => void;
 }
@@ -30,7 +28,6 @@ const syncEngine = (state: AudioPersistedState) => {
     isMuted: state.isMuted,
     volumes: {
       masterVolume: state.masterVolume,
-      ambientVolume: state.ambientVolume,
       uiVolume: state.uiVolume,
       effectsVolume: state.effectsVolume,
     },
@@ -42,9 +39,8 @@ export const useAudioStore = create<AudioStore>()(
     (set, get) => ({
       isEnabled: false,
       masterVolume: 0.75,
-      ambientVolume: 0.25,
-      uiVolume: 0.6,
-      effectsVolume: 0.75,
+      uiVolume: 0.7,
+      effectsVolume: 0.8,
       isMuted: false,
 
       enableAudio: async () => {
@@ -87,15 +83,6 @@ export const useAudioStore = create<AudioStore>()(
         });
       },
 
-      setAmbientVolume: (volume: number) => {
-        const ambientVolume = clamp01(volume);
-        set((state) => {
-          const next = { ...state, ambientVolume };
-          syncEngine(next);
-          return { ambientVolume };
-        });
-      },
-
       setUiVolume: (volume: number) => {
         const uiVolume = clamp01(volume);
         set((state) => {
@@ -119,7 +106,6 @@ export const useAudioStore = create<AudioStore>()(
       partialize: (state) => ({
         isEnabled: state.isEnabled,
         masterVolume: state.masterVolume,
-        ambientVolume: state.ambientVolume,
         uiVolume: state.uiVolume,
         effectsVolume: state.effectsVolume,
         isMuted: state.isMuted,

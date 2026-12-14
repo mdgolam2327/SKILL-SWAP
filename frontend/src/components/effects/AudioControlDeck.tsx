@@ -11,20 +11,17 @@ export function AudioControlDeck() {
     isEnabled,
     isMuted,
     masterVolume,
-    ambientVolume,
     uiVolume,
     effectsVolume,
     enableAudio,
     toggleMute,
     setMasterVolume,
-    setAmbientVolume,
     setUiVolume,
     setEffectsVolume,
   } = useAudioStore();
 
   const channels = [
     { label: 'Master', value: masterVolume, onChange: setMasterVolume },
-    { label: 'Ambient', value: ambientVolume, onChange: setAmbientVolume },
     { label: 'UI', value: uiVolume, onChange: setUiVolume },
     { label: 'Effects', value: effectsVolume, onChange: setEffectsVolume },
   ];

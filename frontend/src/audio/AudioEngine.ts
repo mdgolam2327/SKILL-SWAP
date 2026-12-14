@@ -1,10 +1,9 @@
 import { soundMap, type SoundName } from './soundMap.ts';
 
-export type AudioChannel = 'master' | 'ambient' | 'ui' | 'effects';
+export type AudioChannel = 'master' | 'ui' | 'effects';
 
 export interface AudioVolumes {
   masterVolume: number;
-  ambientVolume: number;
   uiVolume: number;
   effectsVolume: number;
 }
@@ -12,21 +11,18 @@ export interface AudioVolumes {
 const clamp01 = (v: number): number => Math.min(1, Math.max(0, v));
 
 /**
- * Singleton procedural Web Audio engine with 4 channel GainNodes
- * (ambient, ui, effects) routed into a master GainNode.
- * Respects browser autoplay policies by lazily initializing/resuming
- * AudioContext inside user interaction handlers.
+ * Singleton procedural Web Audio engine with ui & effects GainNodes
+ * routed into a master GainNode. Plays only transient UI clicks and
+ * notification/feedback chimes (zero continuous background audio).
  */
 export class AudioEngine {
   private static instance: AudioEngine | null = null;
 
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
-  private ambientGain: GainNode | null = null;
   private uiGain: GainNode | null = null;
   private effectsGain: GainNode | null = null;
 
-  private stopAmbientFn: (() => void) | null = null;
   private pinkNoiseBuffer: AudioBuffer | null = null;
   private lastClickAt = 0;
 
@@ -34,7 +30,6 @@ export class AudioEngine {
   private isMuted = false;
   private volumes: AudioVolumes = {
     masterVolume: 0.75,
-    ambientVolume: 0.25,
     uiVolume: 0.7,
     effectsVolume: 0.8,
   };
@@ -68,11 +63,9 @@ export class AudioEngine {
       this.ctx = new AudioCtx();
 
       this.masterGain = this.ctx.createGain();
-      this.ambientGain = this.ctx.createGain();
       this.uiGain = this.ctx.createGain();
       this.effectsGain = this.ctx.createGain();
 
-      this.ambientGain.connect(this.masterGain);
       this.uiGain.connect(this.masterGain);
       this.effectsGain.connect(this.masterGain);
       this.masterGain.connect(this.ctx.destination);
@@ -84,13 +77,7 @@ export class AudioEngine {
   }
 
   private applyVolumesImmediate(instant = false): void {
-    if (
-      !this.ctx ||
-      !this.masterGain ||
-      !this.ambientGain ||
-      !this.uiGain ||
-      !this.effectsGain
-    ) {
+    if (!this.ctx || !this.masterGain || !this.uiGain || !this.effectsGain) {
       return;
     }
     const now = this.ctx.currentTime;
@@ -98,12 +85,10 @@ export class AudioEngine {
 
     if (instant) {
       this.masterGain.gain.setValueAtTime(effectiveMaster, now);
-      this.ambientGain.gain.setValueAtTime(this.volumes.ambientVolume, now);
       this.uiGain.gain.setValueAtTime(this.volumes.uiVolume, now);
       this.effectsGain.gain.setValueAtTime(this.volumes.effectsVolume, now);
     } else {
       this.masterGain.gain.setTargetAtTime(effectiveMaster, now, 0.015);
-      this.ambientGain.gain.setTargetAtTime(this.volumes.ambientVolume, now, 0.03);
       this.uiGain.gain.setTargetAtTime(this.volumes.uiVolume, now, 0.015);
       this.effectsGain.gain.setTargetAtTime(this.volumes.effectsVolume, now, 0.015);
     }
@@ -118,23 +103,13 @@ export class AudioEngine {
     this.isMuted = state.isMuted;
     this.volumes = {
       masterVolume: clamp01(state.volumes.masterVolume),
-      ambientVolume: clamp01(state.volumes.ambientVolume),
       uiVolume: clamp01(state.volumes.uiVolume),
       effectsVolume: clamp01(state.volumes.effectsVolume),
     };
 
     this.applyVolumesImmediate();
-
-    if (!this.isEnabled || this.isMuted) {
-      this.stopAmbient();
-    } else if (this.ctx && this.ctx.state === 'running' && !this.stopAmbientFn) {
-      this.startAmbient();
-    }
   }
 
-  /**
-   * Unlocks/resumes the shared AudioContext inside a user gesture handler.
-   */
   public async unlock(): Promise<boolean> {
     const ctx = this.ensureContext();
     if (!ctx) return false;
@@ -144,38 +119,27 @@ export class AudioEngine {
     }
 
     this.applyVolumesImmediate(true);
-    if (this.isEnabled && !this.isMuted && !this.stopAmbientFn) {
-      this.startAmbient();
-    }
-
     return ctx.state === 'running';
   }
 
-  /**
-   * Must be invoked from a user gesture (e.g., clicking "Enable Sound").
-   */
   public async enable(): Promise<boolean> {
     this.isEnabled = true;
     this.isMuted = false;
     const running = await this.unlock();
     if (running) {
       this.dispatchSound('enableSound');
-      this.startAmbient();
     }
     return running;
   }
 
   public disable(): void {
     this.isEnabled = false;
-    this.stopAmbient();
   }
 
   public getChannelGain(channel: AudioChannel): GainNode | null {
     switch (channel) {
       case 'master':
         return this.masterGain;
-      case 'ambient':
-        return this.ambientGain;
       case 'ui':
         return this.uiGain;
       case 'effects':
@@ -216,37 +180,9 @@ export class AudioEngine {
     return buffer;
   }
 
-  public startAmbient(): void {
-    if (!this.isEnabled || this.isMuted || this.stopAmbientFn) return;
-    const ctx = this.ctx;
-    const bus = this.ambientGain;
-    if (!ctx || !bus || ctx.state !== 'running') return;
-
-    const cleanup = soundMap.ambientStart(ctx, bus, this);
-    if (typeof cleanup === 'function') {
-      this.stopAmbientFn = cleanup;
-    }
-  }
-
-  public stopAmbient(): void {
-    if (this.stopAmbientFn) {
-      try {
-        this.stopAmbientFn();
-      } catch {
-        // Ignore cleanup errors on already-stopped nodes
-      }
-      this.stopAmbientFn = null;
-    }
-  }
-
   private dispatchSound(name: SoundName): void {
     const ctx = this.ctx;
     if (!ctx || ctx.state !== 'running') return;
-
-    if (name === 'ambientStart') {
-      this.startAmbient();
-      return;
-    }
 
     const channel: AudioChannel =
       name === 'buttonClick' || name === 'navWhoosh' ? 'ui' : 'effects';
@@ -277,9 +213,6 @@ export class AudioEngine {
         this.applyVolumesImmediate(true);
         if (this.isEnabled && !this.isMuted) {
           this.dispatchSound(name);
-          if (!this.stopAmbientFn) {
-            this.startAmbient();
-          }
         }
       });
       return;

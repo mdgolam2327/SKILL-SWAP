@@ -1,7 +1,6 @@
 import type { AudioEngine } from './AudioEngine.ts';
 
 export type SoundName =
-  | 'ambientStart'
   | 'enableSound'
   | 'buttonClick'
   | 'navWhoosh'
@@ -18,7 +17,7 @@ export type SoundSynthFn = (
   ctx: AudioContext,
   bus: GainNode,
   engine: AudioEngine
-) => void | (() => void);
+) => void;
 
 interface ToneOptions {
   type: OscillatorType;
@@ -66,87 +65,6 @@ function playTone(ctx: AudioContext, dest: AudioNode, opts: ToneOptions): void {
 }
 
 export const soundMap: Record<SoundName, SoundSynthFn> = {
-  /**
-   * Soft futuristic digital arena hum (loopable, subtle).
-   * Combines detuned low-frequency oscillators with low-pass filtered pink noise.
-   */
-  ambientStart(ctx, bus, engine) {
-    const now = ctx.currentTime;
-    const droneGain = ctx.createGain();
-    droneGain.gain.setValueAtTime(0.0001, now);
-    droneGain.gain.linearRampToValueAtTime(0.28, now + 1.5);
-
-    const lowpass = ctx.createBiquadFilter();
-    lowpass.type = 'lowpass';
-    lowpass.frequency.setValueAtTime(220, now);
-    lowpass.Q.setValueAtTime(1.5, now);
-
-    const oscA = ctx.createOscillator();
-    oscA.type = 'sine';
-    oscA.frequency.setValueAtTime(55, now);
-
-    const oscB = ctx.createOscillator();
-    oscB.type = 'triangle';
-    oscB.frequency.setValueAtTime(82.41, now);
-    oscB.detune.setValueAtTime(4, now);
-
-    const oscBGain = ctx.createGain();
-    oscBGain.gain.setValueAtTime(0.25, now);
-
-    // Subtle LFO modulating filter cutoff for breathing sci-fi room feel
-    const lfo = ctx.createOscillator();
-    lfo.type = 'sine';
-    lfo.frequency.setValueAtTime(0.14, now);
-    const lfoGain = ctx.createGain();
-    lfoGain.gain.setValueAtTime(60, now);
-    lfo.connect(lfoGain);
-    lfoGain.connect(lowpass.frequency);
-
-    oscA.connect(lowpass);
-    oscB.connect(oscBGain);
-    oscBGain.connect(lowpass);
-
-    let noiseSource: AudioBufferSourceNode | null = null;
-    const noiseBuffer = engine.getPinkNoiseBuffer();
-    if (noiseBuffer) {
-      noiseSource = ctx.createBufferSource();
-      noiseSource.buffer = noiseBuffer;
-      noiseSource.loop = true;
-
-      const noiseFilter = ctx.createBiquadFilter();
-      noiseFilter.type = 'bandpass';
-      noiseFilter.frequency.setValueAtTime(160, now);
-      noiseFilter.Q.setValueAtTime(0.9, now);
-
-      const noiseGain = ctx.createGain();
-      noiseGain.gain.setValueAtTime(0.18, now);
-
-      noiseSource.connect(noiseFilter);
-      noiseFilter.connect(noiseGain);
-      noiseGain.connect(droneGain);
-      noiseSource.start(now);
-    }
-
-    lowpass.connect(droneGain);
-    droneGain.connect(bus);
-
-    oscA.start(now);
-    oscB.start(now);
-    lfo.start(now);
-
-    return () => {
-      const stopAt = ctx.currentTime + 0.25;
-      droneGain.gain.cancelScheduledValues(ctx.currentTime);
-      droneGain.gain.setValueAtTime(droneGain.gain.value, ctx.currentTime);
-      droneGain.gain.exponentialRampToValueAtTime(0.0001, stopAt);
-
-      oscA.stop(stopAt + 0.02);
-      oscB.stop(stopAt + 0.02);
-      lfo.stop(stopAt + 0.02);
-      noiseSource?.stop(stopAt + 0.02);
-    };
-  },
-
   /**
    * Cinematic power-up startup chime.
    */
