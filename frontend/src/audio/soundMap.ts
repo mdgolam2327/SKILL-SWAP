@@ -154,59 +154,42 @@ export const soundMap: Record<SoundName, SoundSynthFn> = {
     const now = ctx.currentTime;
     playTone(ctx, bus, {
       type: 'sine',
-      freq: 110,
-      freqEnd: 220,
+      freq: 220,
+      freqEnd: 440,
       startTime: now,
-      duration: 0.45,
-      gain: 0.25,
-      attack: 0.04,
+      duration: 0.35,
+      gain: 0.32,
+      attack: 0.02,
     });
     const notes = [440, 554.37, 659.25, 880];
     notes.forEach((freq, idx) => {
       playTone(ctx, bus, {
         type: 'triangle',
         freq,
-        startTime: now + idx * 0.06,
-        duration: 0.42,
-        gain: 0.14,
-        attack: 0.015,
-        filterFreq: 3200,
+        startTime: now + idx * 0.055,
+        duration: 0.36,
+        gain: 0.24,
+        attack: 0.01,
+        filterFreq: 3600,
       });
     });
   },
 
   /**
-   * Crisp, short digital mechanical click.
+   * Crisp, audible sci-fi UI click/beep (520Hz -> 880Hz).
    */
-  buttonClick(ctx, bus, engine) {
+  buttonClick(ctx, bus) {
     const now = ctx.currentTime;
     playTone(ctx, bus, {
       type: 'triangle',
-      freq: 1350,
-      freqEnd: 320,
+      freq: 660,
+      freqEnd: 880,
       startTime: now,
-      duration: 0.038,
-      gain: 0.22,
-      attack: 0.002,
+      duration: 0.075,
+      gain: 0.32,
+      attack: 0.004,
+      filterFreq: 3800,
     });
-
-    const noiseBuffer = engine.getPinkNoiseBuffer();
-    if (noiseBuffer) {
-      const src = ctx.createBufferSource();
-      src.buffer = noiseBuffer;
-      const hp = ctx.createBiquadFilter();
-      hp.type = 'highpass';
-      hp.frequency.setValueAtTime(2800, now);
-      const env = ctx.createGain();
-      env.gain.setValueAtTime(0.18, now);
-      env.gain.exponentialRampToValueAtTime(0.0001, now + 0.025);
-
-      src.connect(hp);
-      hp.connect(env);
-      env.connect(bus);
-      src.start(now);
-      src.stop(now + 0.03);
-    }
   },
 
   /**

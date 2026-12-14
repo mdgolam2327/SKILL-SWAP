@@ -15,7 +15,7 @@ const clamp01 = (v: number): number => Math.min(1, Math.max(0, v));
  * Singleton procedural Web Audio engine with 4 channel GainNodes
  * (ambient, ui, effects) routed into a master GainNode.
  * Respects browser autoplay policies by lazily initializing/resuming
- * AudioContext only on explicit user interaction.
+ * AudioContext inside user interaction handlers.
  */
 export class AudioEngine {
   private static instance: AudioEngine | null = null;
@@ -28,14 +28,15 @@ export class AudioEngine {
 
   private stopAmbientFn: (() => void) | null = null;
   private pinkNoiseBuffer: AudioBuffer | null = null;
+  private lastClickAt = 0;
 
   private isEnabled = false;
   private isMuted = false;
   private volumes: AudioVolumes = {
     masterVolume: 0.75,
     ambientVolume: 0.25,
-    uiVolume: 0.6,
-    effectsVolume: 0.75,
+    uiVolume: 0.7,
+    effectsVolume: 0.8,
   };
 
   private constructor() {}
@@ -76,22 +77,36 @@ export class AudioEngine {
       this.effectsGain.connect(this.masterGain);
       this.masterGain.connect(this.ctx.destination);
 
-      this.applyVolumesImmediate();
+      this.applyVolumesImmediate(true);
     }
 
     return this.ctx;
   }
 
-  private applyVolumesImmediate(): void {
-    if (!this.ctx || !this.masterGain || !this.ambientGain || !this.uiGain || !this.effectsGain) {
+  private applyVolumesImmediate(instant = false): void {
+    if (
+      !this.ctx ||
+      !this.masterGain ||
+      !this.ambientGain ||
+      !this.uiGain ||
+      !this.effectsGain
+    ) {
       return;
     }
     const now = this.ctx.currentTime;
     const effectiveMaster = this.isMuted ? 0 : this.volumes.masterVolume;
-    this.masterGain.gain.setTargetAtTime(effectiveMaster, now, 0.02);
-    this.ambientGain.gain.setTargetAtTime(this.volumes.ambientVolume, now, 0.04);
-    this.uiGain.gain.setTargetAtTime(this.volumes.uiVolume, now, 0.02);
-    this.effectsGain.gain.setTargetAtTime(this.volumes.effectsVolume, now, 0.02);
+
+    if (instant) {
+      this.masterGain.gain.setValueAtTime(effectiveMaster, now);
+      this.ambientGain.gain.setValueAtTime(this.volumes.ambientVolume, now);
+      this.uiGain.gain.setValueAtTime(this.volumes.uiVolume, now);
+      this.effectsGain.gain.setValueAtTime(this.volumes.effectsVolume, now);
+    } else {
+      this.masterGain.gain.setTargetAtTime(effectiveMaster, now, 0.015);
+      this.ambientGain.gain.setTargetAtTime(this.volumes.ambientVolume, now, 0.03);
+      this.uiGain.gain.setTargetAtTime(this.volumes.uiVolume, now, 0.015);
+      this.effectsGain.gain.setTargetAtTime(this.volumes.effectsVolume, now, 0.015);
+    }
   }
 
   public syncState(state: {
@@ -118,9 +133,9 @@ export class AudioEngine {
   }
 
   /**
-   * Must be invoked from a user gesture (e.g., clicking "Enable Sound").
+   * Unlocks/resumes the shared AudioContext inside a user gesture handler.
    */
-  public async enable(): Promise<boolean> {
+  public async unlock(): Promise<boolean> {
     const ctx = this.ensureContext();
     if (!ctx) return false;
 
@@ -128,15 +143,26 @@ export class AudioEngine {
       await ctx.resume();
     }
 
-    this.isEnabled = true;
-    this.applyVolumesImmediate();
-
-    if (!this.isMuted) {
-      this.play('enableSound');
+    this.applyVolumesImmediate(true);
+    if (this.isEnabled && !this.isMuted && !this.stopAmbientFn) {
       this.startAmbient();
     }
 
     return ctx.state === 'running';
+  }
+
+  /**
+   * Must be invoked from a user gesture (e.g., clicking "Enable Sound").
+   */
+  public async enable(): Promise<boolean> {
+    this.isEnabled = true;
+    this.isMuted = false;
+    const running = await this.unlock();
+    if (running) {
+      this.dispatchSound('enableSound');
+      this.startAmbient();
+    }
+    return running;
   }
 
   public disable(): void {
@@ -157,10 +183,6 @@ export class AudioEngine {
     }
   }
 
-  /**
-   * Generates and caches a 2-second stereo pink noise buffer for organic
-   * sci-fi room drones, whooshes, and mechanical transients.
-   */
   public getPinkNoiseBuffer(): AudioBuffer | null {
     const ctx = this.ctx;
     if (!ctx) return null;
@@ -217,8 +239,7 @@ export class AudioEngine {
     }
   }
 
-  public play(name: SoundName): void {
-    if (!this.isEnabled || this.isMuted) return;
+  private dispatchSound(name: SoundName): void {
     const ctx = this.ctx;
     if (!ctx || ctx.state !== 'running') return;
 
@@ -237,6 +258,34 @@ export class AudioEngine {
     } catch {
       // Never allow audio synthesis errors to crash UI components
     }
+  }
+
+  public play(name: SoundName): void {
+    if (!this.isEnabled || this.isMuted) return;
+
+    if (name === 'buttonClick') {
+      const nowMs = Date.now();
+      if (nowMs - this.lastClickAt < 45) return;
+      this.lastClickAt = nowMs;
+    }
+
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+
+    if (ctx.state === 'suspended') {
+      void ctx.resume().then(() => {
+        this.applyVolumesImmediate(true);
+        if (this.isEnabled && !this.isMuted) {
+          this.dispatchSound(name);
+          if (!this.stopAmbientFn) {
+            this.startAmbient();
+          }
+        }
+      });
+      return;
+    }
+
+    this.dispatchSound(name);
   }
 }
 

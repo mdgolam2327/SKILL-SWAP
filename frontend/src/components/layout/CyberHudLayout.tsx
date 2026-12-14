@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import {
   CalendarClock,
   Compass,
@@ -7,8 +8,10 @@ import {
   Wallet,
 } from 'lucide-react';
 import { NavLink, Outlet } from 'react-router';
+import { audioEngine } from '../../audio/AudioEngine.ts';
 import { AiMentorAssistant } from '../../features/ai-assistant/AiMentorAssistant.tsx';
 import { useSound } from '../../hooks/useSound.ts';
+import { useAudioStore } from '../../stores/useAudioStore.ts';
 import { ArenaCanvas } from '../effects/ArenaCanvas.tsx';
 import { HudNavbar } from './HudNavbar.tsx';
 
@@ -22,6 +25,24 @@ const NAV_ITEMS = [
 
 export function CyberHudLayout() {
   const { play } = useSound();
+  const isEnabled = useAudioStore((s) => s.isEnabled);
+  const isMuted = useAudioStore((s) => s.isMuted);
+
+  useEffect(() => {
+    const handleGlobalClick = (e: MouseEvent) => {
+      if (!isEnabled || isMuted) return;
+      const target = e.target as HTMLElement | null;
+      const button = target?.closest('button');
+      if (button && !button.hasAttribute('disabled')) {
+        audioEngine.play('buttonClick');
+      } else {
+        void audioEngine.unlock();
+      }
+    };
+
+    document.addEventListener('click', handleGlobalClick, true);
+    return () => document.removeEventListener('click', handleGlobalClick, true);
+  }, [isEnabled, isMuted]);
 
   return (
     <div className="relative min-h-screen bg-[#07090E] text-slate-100">

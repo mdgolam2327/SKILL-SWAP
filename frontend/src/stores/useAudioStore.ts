@@ -49,9 +49,9 @@ export const useAudioStore = create<AudioStore>()(
 
       enableAudio: async () => {
         const current = get();
-        syncEngine({ ...current, isEnabled: true });
+        syncEngine({ ...current, isEnabled: true, isMuted: false });
         const started = await audioEngine.enable();
-        set({ isEnabled: started });
+        set({ isEnabled: started, isMuted: false });
         return started;
       },
 
@@ -66,6 +66,11 @@ export const useAudioStore = create<AudioStore>()(
           syncEngine(next);
           return { isMuted: muted };
         });
+        if (!muted) {
+          void audioEngine.unlock().then(() => {
+            audioEngine.play('buttonClick');
+          });
+        }
       },
 
       toggleMute: () => {
