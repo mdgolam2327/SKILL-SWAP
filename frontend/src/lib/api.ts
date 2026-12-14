@@ -43,11 +43,19 @@ export async function apiRequest<T>(
   const payload = await response.json().catch(() => ({}));
 
   if (!response.ok) {
-    const errObj = payload?.error ?? {};
+    const errField = payload?.error;
+    const errObj =
+      errField && typeof errField === 'object' ? errField : undefined;
+    const extractedMessage =
+      errObj?.message ??
+      (typeof errField === 'string' ? errField : undefined) ??
+      (typeof payload?.message === 'string' ? payload.message : undefined) ??
+      `Request failed (${response.status})`;
+
     throw new ApiError(
-      errObj.message ?? `Request failed (${response.status})`,
+      extractedMessage,
       response.status,
-      errObj.code ?? 'API_ERROR'
+      errObj?.code ?? 'API_ERROR'
     );
   }
 

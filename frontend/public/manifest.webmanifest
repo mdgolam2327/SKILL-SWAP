@@ -12,7 +12,7 @@
   "categories": ["education", "productivity", "social"],
   "icons": [
     {
-      "src": "/images/icon.svg",
+      "src": "/favicon.svg",
       "sizes": "any",
       "type": "image/svg+xml",
       "purpose": "any maskable"

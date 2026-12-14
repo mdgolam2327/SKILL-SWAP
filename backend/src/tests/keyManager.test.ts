@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
+import { demoStore } from '../database/demoStore.ts';
+import { aiService } from '../modules/ai/aiService.ts';
 import { KeyManager, ProviderHttpError } from '../modules/ai/KeyManager.ts';
 
 describe('AI KeyManager & Circuit Breaker', () => {
@@ -101,5 +103,42 @@ describe('AI KeyManager & Circuit Breaker', () => {
 
     const serialized = JSON.stringify(km.getPoolHealth());
     assert.equal(serialized.includes(secretKey), false);
+  });
+});
+
+describe('AiService Resilient Fallbacks', () => {
+  it('returns top 3 relevant stations from matchMentors even if external AI is unavailable', async () => {
+    demoStore.reset();
+    const res = await aiService.matchMentors(
+      'demo-aria',
+      'I want to learn React hooks and TypeScript'
+    );
+    assert.equal(res.recommendations.length, 3);
+    assert.ok(res.recommendations[0].offer.id.length > 0);
+    assert.ok(res.recommendations[0].reasoning.length > 0);
+  });
+
+  it('parses naturalSearch queries and returns matching offers cleanly', async () => {
+    demoStore.reset();
+    const res = await aiService.naturalSearch(
+      'demo-aria',
+      'Weekend-এ কম Credit-এ Guitar শেখার Offer দেখাও'
+    );
+    assert.ok(Array.isArray(res.offers));
+    assert.ok(res.offers.length >= 1);
+  });
+
+  it('generates structured offer drafts from rough notes', async () => {
+    demoStore.reset();
+    const res = await aiService.generateOfferDraft(
+      'demo-aria',
+      'teach react hooks 60 mins intermediate'
+    );
+    assert.ok(res.draft.title.length >= 3);
+    assert.ok(res.draft.suggestedCreditCost >= 1 && res.draft.suggestedCreditCost <= 5);
+    assert.ok(
+      res.draft.suggestedDurationMinutes === 30 ||
+        res.draft.suggestedDurationMinutes === 60
+    );
   });
 });

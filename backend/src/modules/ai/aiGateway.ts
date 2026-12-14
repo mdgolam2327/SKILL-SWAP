@@ -28,13 +28,19 @@ interface ProviderRawResponse {
 
 function extractJsonText(raw: string): string {
   const trimmed = raw.trim();
-  if (trimmed.startsWith('```')) {
-    return trimmed
-      .replace(/^```(?:json)?\s*/i, '')
-      .replace(/\s*```$/, '')
-      .trim();
+  const unfenced = trimmed.startsWith('```')
+    ? trimmed
+        .replace(/^```(?:json)?\s*/i, '')
+        .replace(/\s*```$/, '')
+        .trim()
+    : trimmed;
+
+  const firstBrace = unfenced.indexOf('{');
+  const lastBrace = unfenced.lastIndexOf('}');
+  if (firstBrace !== -1 && lastBrace > firstBrace) {
+    return unfenced.slice(firstBrace, lastBrace + 1);
   }
-  return trimmed;
+  return unfenced;
 }
 
 async function callProvider(
@@ -67,7 +73,7 @@ async function callProvider(
       throw new ProviderHttpError(
         `Gemini error (${res.status}): ${body.slice(0, 200)}`,
         res.status,
-        res.status === 429 || res.status >= 500 || res.status === 402
+        true
       );
     }
 
@@ -91,22 +97,27 @@ async function callProvider(
     );
   }
 
-  // OpenAI-compatible chat completions (OpenRouter, Cloudflare AI, NVIDIA NIM, GPT-OSS)
+  // OpenAI-compatible chat completions (Groq, OpenRouter, NVIDIA NIM, Cloudflare AI, GPT-OSS)
+  const payload: Record<string, unknown> = {
+    model: cfg.model,
+    temperature: 0.25,
+    messages: [
+      { role: 'system', content: systemPrompt },
+      { role: 'user', content: userPrompt },
+    ],
+  };
+
+  if (selection.provider === 'groq' || selection.provider === 'openrouter') {
+    payload.response_format = { type: 'json_object' };
+  }
+
   const res = await fetch(cfg.endpoint, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
       Authorization: `Bearer ${selection.key}`,
     },
-    body: JSON.stringify({
-      model: cfg.model,
-      temperature: 0.25,
-      response_format: { type: 'json_object' },
-      messages: [
-        { role: 'system', content: systemPrompt },
-        { role: 'user', content: userPrompt },
-      ],
-    }),
+    body: JSON.stringify(payload),
   });
 
   if (!res.ok) {
@@ -114,7 +125,7 @@ async function callProvider(
     throw new ProviderHttpError(
       `${selection.provider} error (${res.status}): ${body.slice(0, 200)}`,
       res.status,
-      res.status === 429 || res.status >= 500 || res.status === 402
+      true
     );
   }
 
@@ -143,14 +154,29 @@ export class AiGateway {
     const startedAt = Date.now();
 
     const { result, selected } = await this.manager.executeWithFailover(
-      (selection) =>
-        callProvider(selection, request.systemPrompt, request.userPrompt)
+      async (selection) => {
+        const raw = await callProvider(
+          selection,
+          request.systemPrompt,
+          request.userPrompt
+        );
+        try {
+          const parsed = JSON.parse(extractJsonText(raw.text)) as T;
+          return { parsed, totalTokens: raw.totalTokens };
+        } catch (parseErr) {
+          throw new ProviderHttpError(
+            `${selection.provider} returned invalid JSON: ${
+              parseErr instanceof Error ? parseErr.message : 'parse error'
+            }`,
+            502,
+            true
+          );
+        }
+      }
     );
 
-    const parsed = JSON.parse(extractJsonText(result.text)) as T;
     const latencyMs = Date.now() - startedAt;
 
-    // Record non-secret usage telemetry in audit logs
     demoStore.auditLogs.push({
       id: demoStore.nextId('aud'),
       actor_id: request.actorId,
@@ -167,7 +193,7 @@ export class AiGateway {
     });
 
     return {
-      data: parsed,
+      data: result.parsed,
       provider: selected.provider,
       keyId: selected.id,
       totalTokens: result.totalTokens,
