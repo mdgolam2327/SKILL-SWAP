@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Bot, Clock, Coins, Send, Sparkles, X } from 'lucide-react';
 import { create } from 'zustand';
@@ -100,7 +100,23 @@ export function AiMentorAssistant() {
     },
   });
 
-  if (!isOpen) return null;
+  useEffect(() => {
+    if (!isOpen) {
+      const timer = window.setTimeout(() => {
+        setBookingOfferId(null);
+      }, 300);
+      return () => window.clearTimeout(timer);
+    }
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        play('buttonClick');
+        close();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen, close, play]);
 
   const handleAsk = (e: FormEvent) => {
     e.preventDefault();
@@ -111,8 +127,30 @@ export function AiMentorAssistant() {
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex justify-end bg-black/70 backdrop-blur-sm">
-      <div className="flex h-full w-full max-w-lg flex-col border-l border-[#00F0FF]/30 bg-[#07090E]/95 p-5 shadow-2xl">
+    <div
+      aria-hidden={!isOpen}
+      className={`fixed inset-0 z-50 flex justify-end transition-opacity duration-300 ease-out ${
+        isOpen ? 'pointer-events-auto opacity-100' : 'pointer-events-none opacity-0'
+      }`}
+    >
+      <div
+        aria-hidden="true"
+        onClick={() => {
+          play('buttonClick');
+          close();
+        }}
+        className={`absolute inset-0 bg-black/70 backdrop-blur-sm transition-opacity duration-300 ease-out ${
+          isOpen ? 'opacity-100' : 'opacity-0'
+        }`}
+      />
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="AI Mentor Matchmaker"
+        className={`relative z-10 flex h-full w-full max-w-lg flex-col border-l border-[#00F0FF]/30 bg-[#07090E]/95 p-5 shadow-2xl transition-all duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] ${
+          isOpen ? 'translate-x-0 opacity-100' : 'translate-x-full opacity-0'
+        }`}
+      >
         <div className="mb-4 flex items-center justify-between border-b border-slate-800 pb-3">
           <div className="flex items-center gap-2.5">
             <div className="flex h-9 w-9 items-center justify-center rounded-lg border border-[#00F0FF]/40 bg-[#00F0FF]/10 text-[#00F0FF]">
