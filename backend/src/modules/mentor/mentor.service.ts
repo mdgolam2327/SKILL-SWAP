@@ -1,14 +1,16 @@
-import { getSupabaseAdmin } from '../../database/supabase.ts';
+import { demoStore } from '../../database/demoStore.ts';
 import { ForbiddenError, NotFoundError } from '../../utils/errors.ts';
-import type { SkillOffer } from '../../utils/types.ts';
+import type { OfferTimeSlot, SkillLevel, SkillOffer } from '../../utils/types.ts';
 
 export interface CreateOfferInput {
   title: string;
   description: string;
   category: string;
+  level: SkillLevel;
   creditCost: number;
-  durationMinutes: number;
+  durationMinutes: 30 | 60;
   availabilityTags?: string[];
+  slotStartTimes?: string[];
   isActive?: boolean;
 }
 
@@ -16,43 +18,91 @@ export interface UpdateOfferInput {
   title?: string;
   description?: string;
   category?: string;
+  level?: SkillLevel;
   creditCost?: number;
-  durationMinutes?: number;
+  durationMinutes?: 30 | 60;
   availabilityTags?: string[];
   isActive?: boolean;
 }
 
 export class MentorService {
-  async createOffer(mentorId: string, input: CreateOfferInput): Promise<SkillOffer> {
-    const supabase = getSupabaseAdmin();
-    const { data, error } = await supabase
-      .from('skill_offers')
-      .insert({
-        mentor_id: mentorId,
-        title: input.title,
-        description: input.description,
-        category: input.category,
-        credit_cost: input.creditCost,
-        duration_minutes: input.durationMinutes,
-        availability_tags: input.availabilityTags ?? [],
-        is_active: input.isActive ?? true,
-      })
-      .select('*')
-      .single();
+  async listMentorOffers(mentorId: string): Promise<SkillOffer[]> {
+    return demoStore
+      .listOffersWithSlots()
+      .filter((o) => o.mentor_id === mentorId)
+      .sort(
+        (a, b) =>
+          new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
+      );
+  }
 
-    if (error || !data) {
-      throw new Error(`Failed to create skill offer: ${error?.message}`);
-    }
+  async createOffer(
+    mentorId: string,
+    input: CreateOfferInput
+  ): Promise<SkillOffer> {
+    const mentor = demoStore.profiles.get(mentorId);
+    const offerId = demoStore.nextId('offer');
+    const now = Date.now();
 
-    await supabase.from('audit_logs').insert({
+    const startTimestamps =
+      input.slotStartTimes && input.slotStartTimes.length > 0
+        ? input.slotStartTimes.map((iso) => new Date(iso).getTime())
+        : [
+            now + 6 * 60 * 60 * 1000,
+            now + 30 * 60 * 60 * 1000,
+            now + 78 * 60 * 60 * 1000,
+          ];
+
+    const offerSlots: OfferTimeSlot[] = startTimestamps.map((startMs, idx) => {
+      const slot: OfferTimeSlot = {
+        id: `${offerId}-slot-${idx + 1}`,
+        offer_id: offerId,
+        start_time: new Date(startMs).toISOString(),
+        end_time: new Date(
+          startMs + input.durationMinutes * 60 * 1000
+        ).toISOString(),
+        is_booked: false,
+      };
+      demoStore.slots.set(slot.id, slot);
+      return slot;
+    });
+
+    const offer: SkillOffer = {
+      id: offerId,
+      mentor_id: mentorId,
+      mentor_name: mentor?.full_name ?? mentor?.username ?? 'Mentor',
+      mentor_username: mentor?.username ?? 'mentor',
+      title: input.title,
+      description: input.description,
+      category: input.category,
+      level: input.level,
+      credit_cost: input.creditCost,
+      duration_minutes: input.durationMinutes,
+      availability_tags: input.availabilityTags ?? [],
+      average_rating: 0,
+      rating_count: 0,
+      is_active: input.isActive ?? true,
+      time_slots: offerSlots,
+      created_at: new Date(now).toISOString(),
+    };
+
+    demoStore.offers.set(offerId, offer);
+    demoStore.auditLogs.push({
+      id: demoStore.nextId('aud'),
       actor_id: mentorId,
       action: 'OFFER_CREATED',
       entity_type: 'skill_offer',
-      entity_id: (data as SkillOffer).id,
-      metadata: { title: input.title, credit_cost: input.creditCost },
+      entity_id: offerId,
+      metadata: {
+        title: input.title,
+        credit_cost: input.creditCost,
+        duration_minutes: input.durationMinutes,
+        level: input.level,
+      },
+      created_at: new Date(now).toISOString(),
     });
 
-    return data as SkillOffer;
+    return demoStore.getOfferWithSlots(offerId)!;
   }
 
   async updateOffer(
@@ -60,54 +110,38 @@ export class MentorService {
     mentorId: string,
     input: UpdateOfferInput
   ): Promise<SkillOffer> {
-    const supabase = getSupabaseAdmin();
-    const { data: existing, error: fetchError } = await supabase
-      .from('skill_offers')
-      .select('*')
-      .eq('id', offerId)
-      .maybeSingle();
-
-    if (fetchError) {
-      throw new Error(`Failed to fetch skill offer: ${fetchError.message}`);
-    }
+    const existing = demoStore.offers.get(offerId);
     if (!existing) {
       throw new NotFoundError('Skill offer not found');
     }
-    if ((existing as SkillOffer).mentor_id !== mentorId) {
-      throw new ForbiddenError('Only the mentor who owns this offer can update it');
+    if (existing.mentor_id !== mentorId) {
+      throw new ForbiddenError(
+        'Only the mentor who owns this offer can update it'
+      );
     }
 
-    const updatePayload: Record<string, unknown> = {};
-    if (input.title !== undefined) updatePayload.title = input.title;
-    if (input.description !== undefined) updatePayload.description = input.description;
-    if (input.category !== undefined) updatePayload.category = input.category;
-    if (input.creditCost !== undefined) updatePayload.credit_cost = input.creditCost;
+    if (input.title !== undefined) existing.title = input.title;
+    if (input.description !== undefined) existing.description = input.description;
+    if (input.category !== undefined) existing.category = input.category;
+    if (input.level !== undefined) existing.level = input.level;
+    if (input.creditCost !== undefined) existing.credit_cost = input.creditCost;
     if (input.durationMinutes !== undefined)
-      updatePayload.duration_minutes = input.durationMinutes;
+      existing.duration_minutes = input.durationMinutes;
     if (input.availabilityTags !== undefined)
-      updatePayload.availability_tags = input.availabilityTags;
-    if (input.isActive !== undefined) updatePayload.is_active = input.isActive;
+      existing.availability_tags = input.availabilityTags;
+    if (input.isActive !== undefined) existing.is_active = input.isActive;
 
-    const { data, error } = await supabase
-      .from('skill_offers')
-      .update(updatePayload)
-      .eq('id', offerId)
-      .select('*')
-      .single();
-
-    if (error || !data) {
-      throw new Error(`Failed to update skill offer: ${error?.message}`);
-    }
-
-    await supabase.from('audit_logs').insert({
+    demoStore.auditLogs.push({
+      id: demoStore.nextId('aud'),
       actor_id: mentorId,
       action: 'OFFER_UPDATED',
       entity_type: 'skill_offer',
       entity_id: offerId,
-      metadata: updatePayload,
+      metadata: { ...input },
+      created_at: new Date().toISOString(),
     });
 
-    return data as SkillOffer;
+    return demoStore.getOfferWithSlots(offerId)!;
   }
 }
 

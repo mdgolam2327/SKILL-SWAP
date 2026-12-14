@@ -1,24 +1,40 @@
 import { BadRequestError } from '../utils/errors.ts';
-import type { BookingStatus, SkillOffer, Wallet } from '../utils/types.ts';
+import type {
+  Booking,
+  BookingStatus,
+  OfferTimeSlot,
+  SkillOffer,
+  Wallet,
+} from '../utils/types.ts';
+
+export const MAX_ACTIVE_BOOKINGS = 3;
+export const TWO_HOURS_MS = 2 * 60 * 60 * 1000;
 
 export interface BookingCreationContext {
   learnerId: string;
   offer: Pick<SkillOffer, 'id' | 'mentor_id' | 'credit_cost' | 'is_active'>;
+  slot: Pick<OfferTimeSlot, 'id' | 'start_time' | 'end_time' | 'is_booked'>;
   learnerWallet: Pick<Wallet, 'available_credits'>;
-  scheduledAt: Date;
+  learnerActiveBookings: Array<
+    Pick<Booking, 'id' | 'scheduled_at' | 'end_at' | 'status'>
+  >;
   now?: Date;
 }
 
 /**
- * Enforces all business rules before creating a booking:
- * a) Learner cannot book their own offer.
- * b) Offer must be active (is_active = true).
- * c) Learner must have available_credits >= offer.credit_cost.
- * d) Scheduled time must be strictly in the future.
+ * Enforces all 5 required booking validation blocks:
+ * 1) Insufficient credits (available_credits < offer.credit_cost).
+ * 2) Slot already taken or in the past (slot.is_booked or slot.start_time <= now).
+ * 3) Learner already has 3 active ('Booked') sessions.
+ * 4) Learner already has another active session overlapping the same time window.
+ * 5) Learner attempting to book their own offer.
  */
 export function validateBookingCreation(ctx: BookingCreationContext): void {
   const now = ctx.now ?? new Date();
+  const slotStart = new Date(ctx.slot.start_time);
+  const slotEnd = new Date(ctx.slot.end_time);
 
+  // Block 5: Self-booking prevention
   if (ctx.learnerId === ctx.offer.mentor_id) {
     throw new BadRequestError(
       'Learners cannot book their own skill offer',
@@ -33,9 +49,29 @@ export function validateBookingCreation(ctx: BookingCreationContext): void {
     );
   }
 
+  // Block 2: Slot already taken or in the past
+  if (ctx.slot.is_booked) {
+    throw new BadRequestError(
+      'This time slot has already been booked by another learner',
+      'SLOT_ALREADY_BOOKED'
+    );
+  }
+
+  if (
+    Number.isNaN(slotStart.getTime()) ||
+    Number.isNaN(slotEnd.getTime()) ||
+    slotStart.getTime() <= now.getTime()
+  ) {
+    throw new BadRequestError(
+      'Selected time slot is in the past; please pick an upcoming slot',
+      'SLOT_IN_PAST'
+    );
+  }
+
+  // Block 1: Insufficient credits
   if (ctx.learnerWallet.available_credits < ctx.offer.credit_cost) {
     throw new BadRequestError(
-      'Insufficient available credits to book this session',
+      `Insufficient credits: need ${ctx.offer.credit_cost} CR but only ${ctx.learnerWallet.available_credits} CR available`,
       'INSUFFICIENT_CREDITS',
       {
         required: ctx.offer.credit_cost,
@@ -44,13 +80,33 @@ export function validateBookingCreation(ctx: BookingCreationContext): void {
     );
   }
 
-  if (
-    Number.isNaN(ctx.scheduledAt.getTime()) ||
-    ctx.scheduledAt.getTime() <= now.getTime()
-  ) {
+  const activeBooked = ctx.learnerActiveBookings.filter(
+    (b) => b.status === 'Booked'
+  );
+
+  // Block 3: Max 3 active ('Booked') sessions
+  if (activeBooked.length >= MAX_ACTIVE_BOOKINGS) {
     throw new BadRequestError(
-      'Scheduled session time must be in the future',
-      'INVALID_SCHEDULED_TIME'
+      `Active booking limit reached: maximum ${MAX_ACTIVE_BOOKINGS} active Booked sessions allowed at once`,
+      'MAX_ACTIVE_BOOKINGS_REACHED',
+      { activeCount: activeBooked.length, maxAllowed: MAX_ACTIVE_BOOKINGS }
+    );
+  }
+
+  // Block 4: Overlapping time window with another active session
+  const overlapping = activeBooked.find((existing) => {
+    const existingStart = new Date(existing.scheduled_at).getTime();
+    const existingEnd = new Date(existing.end_at).getTime();
+    return (
+      existingStart < slotEnd.getTime() && slotStart.getTime() < existingEnd
+    );
+  });
+
+  if (overlapping) {
+    throw new BadRequestError(
+      'Time conflict: you already have another active session overlapping this time window',
+      'TIME_WINDOW_OVERLAP',
+      { conflictingBookingId: overlapping.id }
     );
   }
 }
@@ -62,12 +118,10 @@ export interface RefundCalculation {
   hoursUntilSession: number;
 }
 
-const TWENTY_FOUR_HOURS_MS = 24 * 60 * 60 * 1000;
-
 /**
- * Calculates cancellation refund:
- * - 100% refund if cancelled > 24 hours before scheduled_at
- * - 50% refund if cancelled <= 24 hours before scheduled_at
+ * 2-Hour Cancellation Rule:
+ * - >= 2 hours before start_time -> 100% refund
+ * - < 2 hours before start_time  -> 50% refund rounded down (e.g., 3 -> 1)
  */
 export function calculateCancellationRefund(
   creditsLocked: number,
@@ -81,7 +135,7 @@ export function calculateCancellationRefund(
   const diffMs = scheduledAt.getTime() - cancelledAt.getTime();
   const hoursUntilSession = diffMs / (60 * 60 * 1000);
 
-  if (diffMs > TWENTY_FOUR_HOURS_MS) {
+  if (diffMs >= TWO_HOURS_MS) {
     return {
       refundPercentage: 100,
       refundAmount: creditsLocked,
@@ -108,6 +162,26 @@ export function assertBookingTransition(
     throw new BadRequestError(
       `Cannot ${targetAction} booking in status ${currentStatus}`,
       'INVALID_BOOKING_STATE'
+    );
+  }
+}
+
+/**
+ * Mentor Completion Time Lock:
+ * Mentors can mark a 'Booked' session as 'Completed' ONLY after its start time
+ * has passed (now >= session.start_time), and never if 'Cancelled'.
+ */
+export function assertCompletionAllowed(
+  status: BookingStatus,
+  scheduledAt: Date,
+  now: Date = new Date()
+): void {
+  assertBookingTransition(status, ['Booked'], 'complete');
+
+  if (now.getTime() < scheduledAt.getTime()) {
+    throw new BadRequestError(
+      'Cannot complete session before its scheduled start time has passed',
+      'SESSION_NOT_STARTED_YET'
     );
   }
 }

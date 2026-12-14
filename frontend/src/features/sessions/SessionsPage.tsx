@@ -1,63 +1,39 @@
 import { useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import {
-  Award,
-  CalendarClock,
-  CheckCircle2,
-  Star,
-  X,
-  XCircle,
-} from 'lucide-react';
+import { Award, CalendarClock, Lock, Star, X } from 'lucide-react';
 import { HolographicCard } from '../../components/effects/HolographicCard.tsx';
 import { useSound } from '../../hooks/useSound.ts';
 import { apiRequest } from '../../lib/api.ts';
-import { supabase } from '../../lib/supabase.ts';
 import { useAuthStore } from '../../stores/useAuthStore.ts';
 import type { Booking } from '../../types/domain.ts';
+import { BookingRefundButton } from '../bookings/BookingRefundButton.tsx';
 
 export function SessionsPage() {
-  const { user } = useAuthStore();
+  const activeMemberId = useAuthStore((s) => s.activeMemberId);
   const { play } = useSound();
   const queryClient = useQueryClient();
 
-  const [feedback, setFeedback] = useState<string | null>(null);
+  const [feedback, setFeedback] = useState<{
+    type: 'success' | 'error';
+    text: string;
+  } | null>(null);
   const [reviewTarget, setReviewTarget] = useState<Booking | null>(null);
   const [rating, setRating] = useState(5);
   const [comment, setComment] = useState('');
 
-  const { data: bookings = [], isLoading } = useQuery({
-    queryKey: ['bookings', user?.id],
-    enabled: Boolean(user?.id && supabase),
-    queryFn: async () => {
-      const { data, error } = await supabase!
-        .from('bookings')
-        .select('*')
-        .order('scheduled_at', { ascending: true });
-      if (error) throw error;
-      return (data ?? []) as Booking[];
-    },
+  const { data, isLoading } = useQuery({
+    queryKey: ['bookings', activeMemberId],
+    queryFn: () => apiRequest<{ bookings: Booking[] }>('/api/bookings/me'),
   });
 
   const invalidateAll = () => {
     void queryClient.invalidateQueries({ queryKey: ['bookings'] });
+    void queryClient.invalidateQueries({ queryKey: ['offers'] });
     void queryClient.invalidateQueries({ queryKey: ['wallet'] });
+    void queryClient.invalidateQueries({ queryKey: ['demo-members'] });
     void queryClient.invalidateQueries({ queryKey: ['profile'] });
     void queryClient.invalidateQueries({ queryKey: ['notifications'] });
   };
-
-  const confirmMutation = useMutation({
-    mutationFn: (id: string) =>
-      apiRequest(`/api/bookings/${id}/confirm`, { method: 'PATCH' }),
-    onSuccess: () => {
-      play('bookingSuccess');
-      setFeedback('Booking confirmed! Learner has been notified.');
-      invalidateAll();
-    },
-    onError: (err) => {
-      play('bookingFailed');
-      setFeedback(err instanceof Error ? err.message : 'Confirm failed');
-    },
-  });
 
   const completeMutation = useMutation({
     mutationFn: (id: string) =>
@@ -69,14 +45,18 @@ export function SessionsPage() {
       play('sessionCompleted');
       play('creditEarned');
       play('levelUp');
-      setFeedback(
-        `Session completed! Credits released & +${res.release.mentorXpAwarded} / +${res.release.learnerXpAwarded} XP awarded.`
-      );
+      setFeedback({
+        type: 'success',
+        text: `Session completed! ${res.booking.credits_locked} CR transferred to mentor & +${res.release.mentorXpAwarded} / +${res.release.learnerXpAwarded} XP awarded.`,
+      });
       invalidateAll();
     },
     onError: (err) => {
       play('bookingFailed');
-      setFeedback(err instanceof Error ? err.message : 'Completion failed');
+      setFeedback({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'Completion failed',
+      });
     },
   });
 
@@ -88,49 +68,54 @@ export function SessionsPage() {
       }>(`/api/bookings/${id}/cancel`, { method: 'PATCH' }),
     onSuccess: (res) => {
       play('refund');
-      setFeedback(
-        `Session cancelled — ${res.refund.refundPercentage}% refund (${res.refund.refundAmount} CR) processed.`
-      );
+      setFeedback({
+        type: 'success',
+        text: `Session cancelled — ${res.refund.refundPercentage}% refund (${res.refund.refundAmount} CR) returned and slot reopened.`,
+      });
       invalidateAll();
     },
     onError: (err) => {
       play('bookingFailed');
-      setFeedback(err instanceof Error ? err.message : 'Cancellation failed');
+      setFeedback({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'Cancellation failed',
+      });
     },
   });
 
   const reviewMutation = useMutation({
-    mutationFn: (payload: { bookingId: string; rating: number; comment?: string }) =>
-      apiRequest('/api/reviews', {
+    mutationFn: (payload: {
+      bookingId: string;
+      rating: number;
+      comment?: string;
+    }) =>
+      apiRequest<{ averageRating: number }>('/api/reviews', {
         method: 'POST',
         body: JSON.stringify(payload),
       }),
-    onSuccess: () => {
+    onSuccess: (res) => {
       play('bookingSuccess');
-      setFeedback('Review submitted! Thank you for strengthening the Arena.');
+      setFeedback({
+        type: 'success',
+        text: `Rating submitted! Offer average rating updated to ${res.averageRating.toFixed(1)}★.`,
+      });
       setReviewTarget(null);
       setComment('');
       setRating(5);
-      void queryClient.invalidateQueries({ queryKey: ['reviews'] });
+      invalidateAll();
     },
     onError: (err) => {
       play('bookingFailed');
-      setFeedback(err instanceof Error ? err.message : 'Review failed');
+      setFeedback({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'Review failed',
+      });
     },
   });
 
-  if (!user) {
-    return (
-      <HolographicCard accent="cyan">
-        <p className="text-sm text-slate-300">
-          Sign in to manage your mentoring requests and learning sessions.
-        </p>
-      </HolographicCard>
-    );
-  }
-
-  const incoming = bookings.filter((b) => b.mentor_id === user.id);
-  const outgoing = bookings.filter((b) => b.learner_id === user.id);
+  const bookings = data?.bookings ?? [];
+  const incoming = bookings.filter((b) => b.mentor_id === activeMemberId);
+  const outgoing = bookings.filter((b) => b.learner_id === activeMemberId);
 
   const handleReviewSubmit = (e: FormEvent) => {
     e.preventDefault();
@@ -155,8 +140,14 @@ export function SessionsPage() {
       </div>
 
       {feedback && (
-        <div className="flex items-center justify-between rounded-xl border border-[#00F0FF]/40 bg-[#00F0FF]/10 px-4 py-3 text-xs text-[#00F0FF]">
-          <span>{feedback}</span>
+        <div
+          className={`flex items-center justify-between rounded-xl border px-4 py-3 text-xs ${
+            feedback.type === 'success'
+              ? 'border-[#00F0FF]/40 bg-[#00F0FF]/10 text-[#00F0FF]'
+              : 'border-[#FF5E00]/40 bg-[#FF5E00]/10 text-[#FF5E00]'
+          }`}
+        >
+          <span>{feedback.text}</span>
           <button type="button" onClick={() => setFeedback(null)}>
             <X className="h-4 w-4" />
           </button>
@@ -167,7 +158,7 @@ export function SessionsPage() {
         <div className="h-40 animate-pulse rounded-xl border border-slate-800 bg-[#0F1420]/60" />
       ) : (
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-          {/* Incoming Mentor Requests */}
+          {/* Teaching Queue (Mentor) */}
           <HolographicCard accent="orange">
             <div className="mb-4 flex items-center justify-between">
               <h2 className="font-display text-sm font-bold text-[#FF5E00] uppercase">
@@ -180,76 +171,81 @@ export function SessionsPage() {
 
             {incoming.length === 0 ? (
               <p className="py-6 text-center text-xs text-slate-400">
-                No incoming learner bookings yet.
+                No incoming learner bookings for this member yet.
               </p>
             ) : (
               <div className="space-y-3">
-                {incoming.map((b) => (
-                  <div
-                    key={b.id}
-                    className="rounded-lg border border-slate-800 bg-[#07090E]/80 p-3.5"
-                  >
-                    <div className="flex items-center justify-between">
-                      <span className="font-mono text-xs font-bold text-[#FF5E00]">
-                        {b.credits_locked} CR
-                      </span>
-                      <span className="rounded bg-slate-800 px-2 py-0.5 font-mono text-[10px] text-slate-200">
-                        {b.status}
-                      </span>
-                    </div>
-                    <div className="mt-1.5 flex items-center gap-1.5 font-mono text-xs text-slate-400">
-                      <CalendarClock className="h-3.5 w-3.5 text-[#00F0FF]" />
-                      {new Date(b.scheduled_at).toLocaleString()}
-                    </div>
+                {incoming.map((b) => {
+                  const hasStarted =
+                    Date.now() >= new Date(b.scheduled_at).getTime();
+                  return (
+                    <div
+                      key={b.id}
+                      className="rounded-lg border border-slate-800 bg-[#07090E]/80 p-3.5"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-display text-xs font-semibold text-white">
+                          {b.offer_title ?? b.offer_id}
+                        </span>
+                        <span className="rounded bg-slate-800 px-2 py-0.5 font-mono text-[10px] text-slate-200">
+                          {b.status}
+                        </span>
+                      </div>
 
-                    <div className="mt-3 flex flex-wrap gap-2">
-                      {b.status === 'PENDING' && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            play('buttonClick');
-                            confirmMutation.mutate(b.id);
-                          }}
-                          className="flex items-center gap-1 rounded-md border border-[#00F0FF]/40 bg-[#00F0FF]/15 px-2.5 py-1 text-xs font-medium text-[#00F0FF] hover:bg-[#00F0FF]/25"
-                        >
-                          <CheckCircle2 className="h-3.5 w-3.5" />
-                          Confirm
-                        </button>
-                      )}
-                      {b.status === 'CONFIRMED' && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            play('buttonClick');
-                            completeMutation.mutate(b.id);
-                          }}
-                          className="flex items-center gap-1 rounded-md border border-[#FF5E00]/50 bg-[#FF5E00]/20 px-2.5 py-1 text-xs font-medium text-[#FF5E00] hover:bg-[#FF5E00]/30"
-                        >
-                          <Award className="h-3.5 w-3.5" />
-                          Complete &amp; Claim
-                        </button>
-                      )}
-                      {(b.status === 'PENDING' || b.status === 'CONFIRMED') && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            play('buttonClick');
-                            cancelMutation.mutate(b.id);
-                          }}
-                          className="flex items-center gap-1 rounded-md border border-slate-700 px-2.5 py-1 text-xs text-slate-300 hover:border-[#FF5E00] hover:text-[#FF5E00]"
-                        >
-                          <XCircle className="h-3.5 w-3.5" />
-                          Cancel
-                        </button>
+                      <div className="mt-1 flex items-center justify-between font-mono text-[11px] text-slate-400">
+                        <span>ID: {b.id}</span>
+                        <span className="font-bold text-[#FF5E00]">
+                          {b.credits_locked} CR
+                        </span>
+                      </div>
+
+                      <div className="mt-1.5 flex items-center gap-1.5 font-mono text-xs text-slate-400">
+                        <CalendarClock className="h-3.5 w-3.5 text-[#00F0FF]" />
+                        {new Date(b.scheduled_at).toLocaleString()}
+                      </div>
+
+                      {b.status === 'Booked' && (
+                        <div className="mt-3 flex flex-wrap gap-2">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              play('buttonClick');
+                              completeMutation.mutate(b.id);
+                            }}
+                            title={
+                              hasStarted
+                                ? 'Mark session Completed and transfer credits'
+                                : 'Unlocks after scheduled start time passes'
+                            }
+                            className={`flex items-center gap-1 rounded-md border px-2.5 py-1 text-xs font-medium ${
+                              hasStarted
+                                ? 'border-[#FF5E00]/50 bg-[#FF5E00]/20 text-[#FF5E00] hover:bg-[#FF5E00]/30'
+                                : 'border-slate-700 bg-slate-800/60 text-slate-400 hover:border-[#FF5E00]/40'
+                            }`}
+                          >
+                            {hasStarted ? (
+                              <Award className="h-3.5 w-3.5" />
+                            ) : (
+                              <Lock className="h-3.5 w-3.5" />
+                            )}
+                            Complete &amp; Claim
+                          </button>
+
+                          <BookingRefundButton
+                            booking={b}
+                            disabled={cancelMutation.isPending}
+                            onCancel={(id) => cancelMutation.mutate(id)}
+                          />
+                        </div>
                       )}
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </HolographicCard>
 
-          {/* Outgoing Learner Sessions */}
+          {/* Learning Pods (Learner) */}
           <HolographicCard accent="cyan">
             <div className="mb-4 flex items-center justify-between">
               <h2 className="font-display text-sm font-bold text-[#00F0FF] uppercase">
@@ -262,7 +258,7 @@ export function SessionsPage() {
 
             {outgoing.length === 0 ? (
               <p className="py-6 text-center text-xs text-slate-400">
-                No booked learning sessions yet.
+                No booked learning sessions for this member yet.
               </p>
             ) : (
               <div className="space-y-3">
@@ -271,34 +267,36 @@ export function SessionsPage() {
                     key={b.id}
                     className="rounded-lg border border-slate-800 bg-[#07090E]/80 p-3.5"
                   >
-                    <div className="flex items-center justify-between">
-                      <span className="font-mono text-xs font-bold text-[#00F0FF]">
-                        {b.credits_locked} CR LOCKED
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-display text-xs font-semibold text-white">
+                        {b.offer_title ?? b.offer_id}
                       </span>
                       <span className="rounded bg-slate-800 px-2 py-0.5 font-mono text-[10px] text-slate-200">
                         {b.status}
                       </span>
                     </div>
+
+                    <div className="mt-1 flex items-center justify-between font-mono text-[11px] text-slate-400">
+                      <span>ID: {b.id}</span>
+                      <span className="font-bold text-[#00F0FF]">
+                        {b.credits_locked} CR
+                      </span>
+                    </div>
+
                     <div className="mt-1.5 flex items-center gap-1.5 font-mono text-xs text-slate-400">
                       <CalendarClock className="h-3.5 w-3.5 text-[#00F0FF]" />
                       {new Date(b.scheduled_at).toLocaleString()}
                     </div>
 
                     <div className="mt-3 flex flex-wrap gap-2">
-                      {(b.status === 'PENDING' || b.status === 'CONFIRMED') && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            play('buttonClick');
-                            cancelMutation.mutate(b.id);
-                          }}
-                          className="flex items-center gap-1 rounded-md border border-slate-700 px-2.5 py-1 text-xs text-slate-300 hover:border-[#FF5E00] hover:text-[#FF5E00]"
-                        >
-                          <XCircle className="h-3.5 w-3.5" />
-                          Cancel &amp; Refund
-                        </button>
+                      {b.status === 'Booked' && (
+                        <BookingRefundButton
+                          booking={b}
+                          disabled={cancelMutation.isPending}
+                          onCancel={(id) => cancelMutation.mutate(id)}
+                        />
                       )}
-                      {b.status === 'COMPLETED' && (
+                      {b.status === 'Completed' && !b.has_review && (
                         <button
                           type="button"
                           onClick={() => {
@@ -308,8 +306,13 @@ export function SessionsPage() {
                           className="flex items-center gap-1 rounded-md border border-[#00F0FF]/40 bg-[#00F0FF]/15 px-2.5 py-1 text-xs font-medium text-[#00F0FF] hover:bg-[#00F0FF]/25"
                         >
                           <Star className="h-3.5 w-3.5" />
-                          Leave Review
+                          Rate Session (1–5★)
                         </button>
+                      )}
+                      {b.status === 'Completed' && b.has_review && (
+                        <span className="font-mono text-[11px] text-[#00F0FF]">
+                          ★ Rating Submitted
+                        </span>
                       )}
                     </div>
                   </div>
@@ -320,13 +323,13 @@ export function SessionsPage() {
         </div>
       )}
 
-      {/* Review Modal */}
+      {/* Rating Modal */}
       {reviewTarget && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
           <HolographicCard accent="cyan" className="w-full max-w-md">
             <div className="mb-4 flex items-center justify-between">
               <h3 className="font-display text-sm font-bold text-white uppercase">
-                Submit Session Review
+                Rate Completed Session
               </h3>
               <button
                 type="button"
@@ -339,7 +342,9 @@ export function SessionsPage() {
 
             <form onSubmit={handleReviewSubmit} className="space-y-4">
               <div>
-                <span className="mb-1.5 block text-xs text-slate-300">Rating</span>
+                <span className="mb-1.5 block text-xs text-slate-300">
+                  Rating (1–5)
+                </span>
                 <div className="flex gap-2">
                   {[1, 2, 3, 4, 5].map((star) => (
                     <button
@@ -362,7 +367,9 @@ export function SessionsPage() {
               </div>
 
               <label className="block">
-                <span className="mb-1.5 block text-xs text-slate-300">Comment</span>
+                <span className="mb-1.5 block text-xs text-slate-300">
+                  Comment (optional)
+                </span>
                 <textarea
                   rows={3}
                   value={comment}
@@ -377,7 +384,7 @@ export function SessionsPage() {
                 disabled={reviewMutation.isPending}
                 className="w-full rounded-lg border border-[#00F0FF]/50 bg-[#00F0FF]/20 py-2 font-display text-xs font-bold text-[#00F0FF] uppercase hover:bg-[#00F0FF]/30 disabled:opacity-50"
               >
-                {reviewMutation.isPending ? 'Transmitting...' : 'Submit Review'}
+                {reviewMutation.isPending ? 'Transmitting...' : 'Submit Rating'}
               </button>
             </form>
           </HolographicCard>

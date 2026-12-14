@@ -1,29 +1,26 @@
 import { useQuery } from '@tanstack/react-query';
-import { ArrowDownLeft, ArrowUpRight, Lock, Shield, Wallet as WalletIcon } from 'lucide-react';
+import {
+  ArrowDownLeft,
+  ArrowUpRight,
+  Lock,
+  Shield,
+  Wallet as WalletIcon,
+} from 'lucide-react';
 import { HolographicCard } from '../../components/effects/HolographicCard.tsx';
 import { apiRequest } from '../../lib/api.ts';
 import { useAuthStore } from '../../stores/useAuthStore.ts';
 import type { CreditLedgerEntry, Wallet } from '../../types/domain.ts';
 
 export function WalletPage() {
-  const { user } = useAuthStore();
+  const activeMemberId = useAuthStore((s) => s.activeMemberId);
 
   const { data, isLoading, isError, error } = useQuery({
-    queryKey: ['wallet', user?.id],
-    enabled: Boolean(user?.id),
+    queryKey: ['wallet', activeMemberId],
     queryFn: () =>
-      apiRequest<{ wallet: Wallet; ledger: CreditLedgerEntry[] }>('/api/wallet/me'),
+      apiRequest<{ wallet: Wallet; ledger: CreditLedgerEntry[] }>(
+        '/api/wallet/me'
+      ),
   });
-
-  if (!user) {
-    return (
-      <HolographicCard accent="cyan">
-        <p className="text-sm text-slate-300">
-          Sign in to inspect your Credit Vault and immutable ledger history.
-        </p>
-      </HolographicCard>
-    );
-  }
 
   return (
     <div className="space-y-6">
@@ -56,7 +53,9 @@ export function WalletPage() {
               </div>
               <div className="mt-3 font-mono text-4xl font-bold text-[#00F0FF]">
                 {data?.wallet.available_credits ?? 0}
-                <span className="ml-2 text-base font-normal text-slate-400">CR</span>
+                <span className="ml-2 text-base font-normal text-slate-400">
+                  CR
+                </span>
               </div>
               <p className="mt-2 text-xs text-slate-400">
                 Ready to book learning pods in the SkillSwap Arena.
@@ -72,10 +71,12 @@ export function WalletPage() {
               </div>
               <div className="mt-3 font-mono text-4xl font-bold text-[#FF5E00]">
                 {data?.wallet.escrow_credits ?? 0}
-                <span className="ml-2 text-base font-normal text-slate-400">CR</span>
+                <span className="ml-2 text-base font-normal text-slate-400">
+                  CR
+                </span>
               </div>
               <p className="mt-2 text-xs text-slate-400">
-                Protected until your booked sessions are completed or refunded.
+                Released to mentor when the session is marked Completed.
               </p>
             </HolographicCard>
           </div>
@@ -105,7 +106,7 @@ export function WalletPage() {
                       <th className="pb-2.5 pr-4">Type</th>
                       <th className="pb-2.5 pr-4">Amount</th>
                       <th className="pb-2.5 pr-4">Description</th>
-                      <th className="pb-2.5 pr-4">Ref Hash</th>
+                      <th className="pb-2.5 pr-4">Ref ID</th>
                       <th className="pb-2.5">Timestamp</th>
                     </tr>
                   </thead>
@@ -135,7 +136,7 @@ export function WalletPage() {
                             {entry.description ?? '—'}
                           </td>
                           <td className="py-3 pr-4 font-mono text-[11px] text-slate-500">
-                            {entry.reference_id ? entry.reference_id.slice(0, 8) : '—'}
+                            {entry.reference_id ?? '—'}
                           </td>
                           <td className="py-3 font-mono text-[11px] text-slate-400">
                             {new Date(entry.created_at).toLocaleString()}

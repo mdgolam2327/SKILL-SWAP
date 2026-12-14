@@ -1,5 +1,5 @@
-import { getSupabaseAdmin } from '../../database/supabase.ts';
-import type { SkillOffer } from '../../utils/types.ts';
+import { demoStore } from '../../database/demoStore.ts';
+import type { SkillLevel, SkillOffer } from '../../utils/types.ts';
 import { aiGateway } from './aiGateway.ts';
 
 export interface MentorMatchRecommendation {
@@ -11,16 +11,32 @@ export interface GeneratedOfferDraft {
   title: string;
   description: string;
   category: string;
+  level: SkillLevel;
   suggestedCreditCost: number;
-  suggestedDurationMinutes: number;
+  suggestedDurationMinutes: 30 | 60;
   availabilityTags: string[];
 }
 
 export interface NaturalSearchFilters {
   category: string | null;
+  level: SkillLevel | null;
   maxCredits: number | null;
   availabilityTags: string[];
   keywords: string[];
+}
+
+function clampCredits(val: unknown): number {
+  const n = typeof val === 'number' ? Math.round(val) : 3;
+  return Math.min(5, Math.max(1, n));
+}
+
+function snapDuration(val: unknown): 30 | 60 {
+  return typeof val === 'number' && val >= 45 ? 60 : 30;
+}
+
+function normalizeLevel(val: unknown): SkillLevel {
+  if (val === 'Intermediate' || val === 'Advanced') return val;
+  return 'Beginner';
 }
 
 export class AiService {
@@ -28,19 +44,11 @@ export class AiService {
     actorId: string,
     goal: string
   ): Promise<{ recommendations: MentorMatchRecommendation[]; provider: string }> {
-    const supabase = getSupabaseAdmin();
-    const { data, error } = await supabase
-      .from('skill_offers')
-      .select('*')
-      .eq('is_active', true)
-      .order('created_at', { ascending: false })
-      .limit(40);
+    const offers = demoStore
+      .listOffersWithSlots()
+      .filter((o) => o.is_active)
+      .slice(0, 40);
 
-    if (error) {
-      throw new Error(`Failed to load skill offers: ${error.message}`);
-    }
-
-    const offers = (data ?? []) as SkillOffer[];
     if (offers.length === 0) {
       return { recommendations: [], provider: 'none' };
     }
@@ -49,11 +57,14 @@ export class AiService {
     const compactOffers = offers.map((o) => ({
       id: o.id,
       title: o.title,
+      mentor: o.mentor_name,
       description: o.description.slice(0, 240),
       category: o.category,
+      level: o.level,
       credit_cost: o.credit_cost,
       duration_minutes: o.duration_minutes,
       availability_tags: o.availability_tags,
+      average_rating: o.average_rating,
     }));
 
     const completion = await aiGateway.generateJson<{
@@ -92,11 +103,25 @@ export class AiService {
       actorId,
       action: 'AI_GENERATE_OFFER',
       systemPrompt:
-        'You are the SkillSwap Mentor Desk Assistant. Turn rough mentor notes into a polished Skill Station offer. Return strict JSON: {"title":string,"description":string,"category":string,"suggestedCreditCost":integer,"suggestedDurationMinutes":integer,"availabilityTags":string[]}. Keep description structured as a clear mini-syllabus.',
+        'You are the SkillSwap Mentor Desk Assistant. Turn rough mentor notes into a polished Skill Station offer. Return strict JSON: {"title":string,"description":string,"category":string,"level":"Beginner"|"Intermediate"|"Advanced","suggestedCreditCost":1..5,"suggestedDurationMinutes":30|60,"availabilityTags":string[]}.',
       userPrompt: `Mentor notes: ${notes}`,
     });
 
-    return { draft: completion.data, provider: completion.provider };
+    const raw = completion.data;
+    return {
+      draft: {
+        title: raw.title,
+        description: raw.description,
+        category: raw.category,
+        level: normalizeLevel(raw.level),
+        suggestedCreditCost: clampCredits(raw.suggestedCreditCost),
+        suggestedDurationMinutes: snapDuration(raw.suggestedDurationMinutes),
+        availabilityTags: Array.isArray(raw.availabilityTags)
+          ? raw.availabilityTags
+          : [],
+      },
+      provider: completion.provider,
+    };
   }
 
   async naturalSearch(
@@ -111,16 +136,23 @@ export class AiService {
       actorId,
       action: 'AI_NATURAL_SEARCH',
       systemPrompt:
-        'You translate multilingual natural-language skill marketplace queries (including English, Bengali, or mixed queries) into structured search filters. Return strict JSON: {"category":string|null,"maxCredits":integer|null,"availabilityTags":string[],"keywords":string[]}. If a field is not implied, use null or [].',
+        'You translate multilingual natural-language skill marketplace queries (including English, Bengali, or mixed queries) into structured search filters. Return strict JSON: {"category":string|null,"level":"Beginner"|"Intermediate"|"Advanced"|null,"maxCredits":integer|null,"availabilityTags":string[],"keywords":string[]}. If a field is not implied, use null or [].',
       userPrompt: `User search query: ${query}`,
     });
 
+    const rawLevel = completion.data.level;
     const filters: NaturalSearchFilters = {
       category: completion.data.category ?? null,
+      level:
+        rawLevel === 'Beginner' ||
+        rawLevel === 'Intermediate' ||
+        rawLevel === 'Advanced'
+          ? rawLevel
+          : null,
       maxCredits:
         typeof completion.data.maxCredits === 'number' &&
         completion.data.maxCredits > 0
-          ? Math.floor(completion.data.maxCredits)
+          ? Math.min(5, Math.floor(completion.data.maxCredits))
           : null,
       availabilityTags: Array.isArray(completion.data.availabilityTags)
         ? completion.data.availabilityTags
@@ -130,38 +162,36 @@ export class AiService {
         : [],
     };
 
-    const supabase = getSupabaseAdmin();
-    let dbQuery = supabase
-      .from('skill_offers')
-      .select('*')
-      .eq('is_active', true)
-      .order('created_at', { ascending: false })
-      .limit(30);
+    let offers = demoStore.listOffersWithSlots().filter((o) => o.is_active);
 
     if (filters.category) {
-      dbQuery = dbQuery.ilike('category', `%${filters.category}%`);
+      const cat = filters.category.toLowerCase();
+      offers = offers.filter((o) => o.category.toLowerCase().includes(cat));
+    }
+
+    if (filters.level) {
+      offers = offers.filter((o) => o.level === filters.level);
     }
 
     if (filters.maxCredits !== null) {
-      dbQuery = dbQuery.lte('credit_cost', filters.maxCredits);
+      offers = offers.filter((o) => o.credit_cost <= filters.maxCredits!);
     }
 
     if (filters.availabilityTags.length > 0) {
-      dbQuery = dbQuery.overlaps('availability_tags', filters.availabilityTags);
+      const wanted = filters.availabilityTags.map((t) => t.toLowerCase());
+      const tagMatched = offers.filter((o) =>
+        o.availability_tags.some((t) => wanted.includes(t.toLowerCase()))
+      );
+      if (tagMatched.length > 0) {
+        offers = tagMatched;
+      }
     }
 
-    const { data, error } = await dbQuery;
-    if (error) {
-      throw new Error(`Failed to execute natural search: ${error.message}`);
-    }
-
-    let offers = (data ?? []) as SkillOffer[];
-
-    // Apply keyword filtering in-memory across title/description/category
     if (filters.keywords.length > 0) {
       const lowered = filters.keywords.map((k) => k.toLowerCase());
-      const keywordMatched = offers.filter((offer) => {
-        const haystack = `${offer.title} ${offer.description} ${offer.category}`.toLowerCase();
+      const keywordMatched = offers.filter((o) => {
+        const haystack =
+          `${o.title} ${o.description} ${o.category} ${o.mentor_name ?? ''}`.toLowerCase();
         return lowered.some((kw) => haystack.includes(kw));
       });
       if (keywordMatched.length > 0) {

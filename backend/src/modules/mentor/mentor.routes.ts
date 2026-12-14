@@ -7,24 +7,36 @@ import { mentorService } from './mentor.service.ts';
 export const mentorRouter = Router();
 
 const offerIdParamsSchema = z.object({
-  id: z.string().uuid(),
+  id: z.string().trim().min(1),
 });
 
 const createOfferBodySchema = z.object({
   title: z.string().trim().min(3).max(120),
   description: z.string().trim().min(10).max(2000),
   category: z.string().trim().min(2).max(60),
-  creditCost: z.number().int().positive(),
-  durationMinutes: z.number().int().min(15).max(240),
+  level: z.enum(['Beginner', 'Intermediate', 'Advanced']).default('Beginner'),
+  creditCost: z.number().int().min(1).max(5),
+  durationMinutes: z.union([z.literal(30), z.literal(60)]),
   availabilityTags: z.array(z.string().trim().min(1)).optional(),
+  slotStartTimes: z.array(z.string().datetime()).optional(),
   isActive: z.boolean().optional(),
 });
 
 const updateOfferBodySchema = createOfferBodySchema
+  .omit({ slotStartTimes: true })
   .partial()
   .refine((data) => Object.keys(data).length > 0, {
     message: 'At least one field must be provided for update',
   });
+
+mentorRouter.get('/mine', authMiddleware, async (req, res, next) => {
+  try {
+    const offers = await mentorService.listMentorOffers(req.user!.id);
+    res.json({ offers });
+  } catch (err) {
+    next(err);
+  }
+});
 
 mentorRouter.post(
   '/',

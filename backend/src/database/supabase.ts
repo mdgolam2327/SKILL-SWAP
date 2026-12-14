@@ -17,6 +17,12 @@ export function getSupabaseAdmin(): SupabaseClient {
     );
   }
 
+  if (env.SUPABASE_URL.includes('<') || env.SUPABASE_URL.includes('>')) {
+    throw new Error(
+      'SUPABASE_URL contains placeholder angle brackets (<...>); replace with your actual project URL'
+    );
+  }
+
   cachedClient = createClient(env.SUPABASE_URL, env.SUPABASE_SERVICE_ROLE_KEY, {
     auth: {
       autoRefreshToken: false,

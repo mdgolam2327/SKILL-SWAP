@@ -1,5 +1,6 @@
+import { demoStore } from '../../database/demoStore.ts';
 import { getSupabaseAdmin } from '../../database/supabase.ts';
-import { XP_REWARDS } from '../../rules/xpRules.ts';
+import { applyXpAward, XP_REWARDS } from '../../rules/xpRules.ts';
 import { BadRequestError, NotFoundError } from '../../utils/errors.ts';
 import type { CreditLedgerEntry, Wallet } from '../../utils/types.ts';
 
@@ -37,7 +38,10 @@ export interface WalletRepository {
 }
 
 function mapRpcError(message: string): Error {
-  if (message.includes('INSUFFICIENT_CREDITS') || message.includes('INSUFFICIENT_ESCROW')) {
+  if (
+    message.includes('INSUFFICIENT_CREDITS') ||
+    message.includes('INSUFFICIENT_ESCROW')
+  ) {
     return new BadRequestError(message, 'INSUFFICIENT_CREDITS');
   }
   if (message.includes('WALLET_NOT_FOUND')) {
@@ -47,6 +51,189 @@ function mapRpcError(message: string): Error {
     return new BadRequestError(message, 'INVALID_WALLET_OPERATION');
   }
   return new Error(message);
+}
+
+export class DemoWalletRepository implements WalletRepository {
+  async getWallet(userId: string): Promise<Wallet | null> {
+    const wallet = demoStore.wallets.get(userId);
+    return wallet ? { ...wallet } : null;
+  }
+
+  async getLedger(userId: string, limit = 50): Promise<CreditLedgerEntry[]> {
+    return demoStore.ledger
+      .filter((entry) => entry.user_id === userId)
+      .slice()
+      .sort(
+        (a, b) =>
+          new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
+      )
+      .slice(0, limit);
+  }
+
+  async lockCreditsInEscrow(
+    userId: string,
+    amount: number,
+    bookingId: string,
+    description: string
+  ): Promise<Wallet> {
+    const wallet = demoStore.wallets.get(userId);
+    if (!wallet) throw new NotFoundError('Wallet not found');
+    if (wallet.available_credits < amount) {
+      throw new BadRequestError(
+        `Insufficient credits: need ${amount} CR, available ${wallet.available_credits} CR`,
+        'INSUFFICIENT_CREDITS'
+      );
+    }
+
+    wallet.available_credits -= amount;
+    wallet.escrow_credits += amount;
+    wallet.updated_at = new Date().toISOString();
+
+    demoStore.ledger.push({
+      id: demoStore.nextId('led'),
+      user_id: userId,
+      amount: -amount,
+      transaction_type: 'BOOKING_ESCROW',
+      reference_id: bookingId,
+      description,
+      created_at: new Date().toISOString(),
+    });
+
+    demoStore.auditLogs.push({
+      id: demoStore.nextId('aud'),
+      actor_id: userId,
+      action: 'WALLET_ESCROW_LOCKED',
+      entity_type: 'booking',
+      entity_id: bookingId,
+      metadata: {
+        amount,
+        available_credits: wallet.available_credits,
+        escrow_credits: wallet.escrow_credits,
+      },
+      created_at: new Date().toISOString(),
+    });
+
+    return { ...wallet };
+  }
+
+  async releaseEscrowToMentor(
+    learnerId: string,
+    mentorId: string,
+    amount: number,
+    bookingId: string,
+    learnerXp: number,
+    mentorXp: number
+  ): Promise<EscrowReleaseResult> {
+    const learner = demoStore.wallets.get(learnerId);
+    const mentor = demoStore.wallets.get(mentorId);
+    if (!learner || !mentor) throw new NotFoundError('Participant wallet not found');
+    if (learner.escrow_credits < amount) {
+      throw new BadRequestError('Insufficient escrow credits', 'INSUFFICIENT_CREDITS');
+    }
+
+    const nowIso = new Date().toISOString();
+    learner.escrow_credits -= amount;
+    learner.updated_at = nowIso;
+    mentor.available_credits += amount;
+    mentor.updated_at = nowIso;
+
+    demoStore.ledger.push({
+      id: demoStore.nextId('led'),
+      user_id: mentorId,
+      amount,
+      transaction_type: 'SESSION_EARNED',
+      reference_id: bookingId,
+      description: 'Credits earned for completed mentoring session',
+      created_at: nowIso,
+    });
+
+    const learnerProfile = demoStore.profiles.get(learnerId);
+    if (learnerProfile) {
+      const award = applyXpAward(learnerProfile.xp_points, learnerXp);
+      learnerProfile.xp_points = award.newXp;
+      learnerProfile.level = award.newLevel;
+    }
+
+    const mentorProfile = demoStore.profiles.get(mentorId);
+    if (mentorProfile) {
+      const award = applyXpAward(mentorProfile.xp_points, mentorXp);
+      mentorProfile.xp_points = award.newXp;
+      mentorProfile.level = award.newLevel;
+    }
+
+    demoStore.auditLogs.push({
+      id: demoStore.nextId('aud'),
+      actor_id: mentorId,
+      action: 'WALLET_ESCROW_RELEASED',
+      entity_type: 'booking',
+      entity_id: bookingId,
+      metadata: { learnerId, mentorId, amount, learnerXp, mentorXp },
+      created_at: nowIso,
+    });
+
+    return {
+      learnerWallet: { ...learner },
+      mentorWallet: { ...mentor },
+      learnerXpAwarded: learnerXp,
+      mentorXpAwarded: mentorXp,
+    };
+  }
+
+  async refundEscrowToLearner(
+    learnerId: string,
+    totalLocked: number,
+    refundAmount: number,
+    bookingId: string,
+    description: string
+  ): Promise<Wallet> {
+    const learner = demoStore.wallets.get(learnerId);
+    if (!learner) throw new NotFoundError('Wallet not found');
+    if (learner.escrow_credits < totalLocked) {
+      throw new BadRequestError('Insufficient escrow credits', 'INSUFFICIENT_CREDITS');
+    }
+
+    const nowIso = new Date().toISOString();
+    const penalty = totalLocked - refundAmount;
+    learner.escrow_credits -= totalLocked;
+    learner.available_credits += refundAmount;
+    learner.updated_at = nowIso;
+
+    if (refundAmount > 0) {
+      demoStore.ledger.push({
+        id: demoStore.nextId('led'),
+        user_id: learnerId,
+        amount: refundAmount,
+        transaction_type: 'REFUND',
+        reference_id: bookingId,
+        description,
+        created_at: nowIso,
+      });
+    }
+
+    if (penalty > 0) {
+      demoStore.ledger.push({
+        id: demoStore.nextId('led'),
+        user_id: learnerId,
+        amount: -penalty,
+        transaction_type: 'PENALTY',
+        reference_id: bookingId,
+        description: 'Late cancellation fee (< 2h before scheduled session)',
+        created_at: nowIso,
+      });
+    }
+
+    demoStore.auditLogs.push({
+      id: demoStore.nextId('aud'),
+      actor_id: learnerId,
+      action: 'WALLET_ESCROW_REFUNDED',
+      entity_type: 'booking',
+      entity_id: bookingId,
+      metadata: { totalLocked, refundAmount, penalty },
+      created_at: nowIso,
+    });
+
+    return { ...learner };
+  }
 }
 
 export class SupabaseWalletRepository implements WalletRepository {
@@ -150,7 +337,7 @@ export class SupabaseWalletRepository implements WalletRepository {
 export class WalletService {
   private readonly repo: WalletRepository;
 
-  constructor(repo: WalletRepository = new SupabaseWalletRepository()) {
+  constructor(repo: WalletRepository = new DemoWalletRepository()) {
     this.repo = repo;
   }
 
@@ -163,10 +350,6 @@ export class WalletService {
     return { wallet, ledger };
   }
 
-  /**
-   * Atomically deducts credits from available_credits, adds to escrow_credits,
-   * and writes immutable credit_ledger + audit_logs records.
-   */
   async lockCreditsInEscrow(
     userId: string,
     amount: number,
@@ -179,14 +362,10 @@ export class WalletService {
       userId,
       amount,
       bookingId,
-      `Escrow lock for booking ${bookingId}`
+      `Credits deducted for booking ${bookingId}`
     );
   }
 
-  /**
-   * Atomically deducts learner escrow_credits, credits mentor available_credits,
-   * awards XP to both participants, and records credit_ledger + audit_logs.
-   */
   async releaseEscrowToMentor(
     learnerId: string,
     mentorId: string,
@@ -209,10 +388,6 @@ export class WalletService {
     );
   }
 
-  /**
-   * Atomically refunds escrow credits back to the learner's available_credits.
-   * Supports full (100%) and partial (e.g., 50%) refunds without leaving stranded escrow.
-   */
   async refundEscrowToLearner(
     learnerId: string,
     amount: number,

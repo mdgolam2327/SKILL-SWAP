@@ -7,6 +7,7 @@ import { errorHandler } from './middleware/errorHandler.ts';
 import { rateLimiter } from './middleware/rateLimiter.ts';
 import { aiRouter } from './modules/ai/aiRoutes.ts';
 import { bookingRouter } from './modules/booking/booking.routes.ts';
+import { demoRouter } from './modules/demo/demo.routes.ts';
 import { marketplaceRouter } from './modules/marketplace/marketplace.routes.ts';
 import { mentorRouter } from './modules/mentor/mentor.routes.ts';
 import { reviewsRouter } from './modules/reviews/reviews.routes.ts';
@@ -23,6 +24,7 @@ app.get('/health', (_req, res) => {
   res.json({ status: 'ok', service: 'skillswap-backend' });
 });
 
+app.use('/api/demo', demoRouter);
 app.use('/api/offers', marketplaceRouter);
 app.use('/api/offers', mentorRouter);
 app.use('/api/bookings', bookingRouter);

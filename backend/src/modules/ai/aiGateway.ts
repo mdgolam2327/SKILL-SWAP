@@ -1,5 +1,5 @@
 import { aiConfig } from '../../config/aiConfig.ts';
-import { getSupabaseAdmin } from '../../database/supabase.ts';
+import { demoStore } from '../../database/demoStore.ts';
 import {
   keyManager,
   KeyManager,
@@ -83,7 +83,15 @@ async function callProvider(
     };
   }
 
-  // OpenAI-compatible endpoint (OpenAI & Groq)
+  if (!cfg.endpoint) {
+    throw new ProviderHttpError(
+      `${selection.provider} endpoint is not configured`,
+      500,
+      true
+    );
+  }
+
+  // OpenAI-compatible chat completions (OpenRouter, Cloudflare AI, NVIDIA NIM, GPT-OSS)
   const res = await fetch(cfg.endpoint, {
     method: 'POST',
     headers: {
@@ -142,23 +150,21 @@ export class AiGateway {
     const parsed = JSON.parse(extractJsonText(result.text)) as T;
     const latencyMs = Date.now() - startedAt;
 
-    // Record usage telemetry in audit_logs (never store keys or raw secrets)
-    try {
-      const supabase = getSupabaseAdmin();
-      await supabase.from('audit_logs').insert({
-        actor_id: request.actorId,
-        action: request.action,
-        entity_type: 'ai_gateway',
-        metadata: {
-          provider: selected.provider,
-          key_id: selected.id,
-          total_tokens: result.totalTokens ?? null,
-          latency_ms: latencyMs,
-        },
-      });
-    } catch {
-      // Do not fail AI response if audit telemetry write fails
-    }
+    // Record non-secret usage telemetry in audit logs
+    demoStore.auditLogs.push({
+      id: demoStore.nextId('aud'),
+      actor_id: request.actorId,
+      action: request.action,
+      entity_type: 'ai_gateway',
+      entity_id: null,
+      metadata: {
+        provider: selected.provider,
+        key_id: selected.id,
+        total_tokens: result.totalTokens ?? null,
+        latency_ms: latencyMs,
+      },
+      created_at: new Date().toISOString(),
+    });
 
     return {
       data: parsed,

@@ -1,5 +1,6 @@
 import type { NextFunction, Request, Response } from 'express';
 import { ZodError } from 'zod';
+import { env } from '../config/env.ts';
 import { AppError } from '../utils/errors.ts';
 
 /**
@@ -8,7 +9,7 @@ import { AppError } from '../utils/errors.ts';
  */
 export function errorHandler(
   err: unknown,
-  _req: Request,
+  req: Request,
   res: Response,
   _next: NextFunction
 ): void {
@@ -24,6 +25,12 @@ export function errorHandler(
   }
 
   if (err instanceof AppError) {
+    if (err.statusCode >= 500) {
+      console.error(
+        `[${req.method} ${req.originalUrl}] ${err.code}: ${err.message}`,
+        err.details ?? ''
+      );
+    }
     res.status(err.statusCode).json({
       error: {
         code: err.code,
@@ -34,11 +41,17 @@ export function errorHandler(
     return;
   }
 
-  console.error('Unhandled error:', err);
+  const message =
+    err instanceof Error ? err.message : 'An unexpected error occurred';
+  console.error(`[${req.method} ${req.originalUrl}] Unhandled error:`, err);
+
   res.status(500).json({
     error: {
       code: 'INTERNAL_SERVER_ERROR',
-      message: 'An unexpected error occurred',
+      message:
+        env.NODE_ENV === 'production'
+          ? 'An unexpected error occurred'
+          : message,
     },
   });
 }

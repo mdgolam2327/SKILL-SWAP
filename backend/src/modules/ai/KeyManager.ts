@@ -1,4 +1,8 @@
-import { aiConfig, type AIProvider } from '../../config/aiConfig.ts';
+import {
+  ACTIVE_AI_PROVIDERS,
+  aiConfig,
+  type AIProvider,
+} from '../../config/aiConfig.ts';
 import { AppError } from '../../utils/errors.ts';
 
 export type KeyHealthState =
@@ -67,10 +71,11 @@ export class KeyManager {
     this.circuitFailureThreshold = options.circuitFailureThreshold ?? 3;
     this.nowFn = options.nowFn ?? (() => Date.now());
 
-    const providers: AIProvider[] = ['gemini', 'openai', 'groq'];
-    for (const provider of providers) {
+    for (const provider of ACTIVE_AI_PROVIDERS) {
       const rawKeys =
         options.pools?.[provider] ?? aiConfig.providers[provider].keys;
+      if (rawKeys.length === 0) continue;
+
       const records: ManagedKeyRecord[] = rawKeys.map((key, idx) => ({
         id: `${provider}#${idx}`,
         provider,

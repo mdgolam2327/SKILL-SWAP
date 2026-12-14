@@ -1,181 +1,155 @@
-import { getSupabaseAdmin } from '../../database/supabase.ts';
+import { demoStore } from '../../database/demoStore.ts';
 import {
   assertBookingTransition,
+  assertCompletionAllowed,
   calculateCancellationRefund,
   validateBookingCreation,
   type RefundCalculation,
 } from '../../rules/bookingRules.ts';
-import {
-  ForbiddenError,
-  NotFoundError,
-} from '../../utils/errors.ts';
-import type { Booking, SkillOffer, Wallet } from '../../utils/types.ts';
+import { ForbiddenError, NotFoundError } from '../../utils/errors.ts';
+import type { Booking } from '../../utils/types.ts';
 import { walletService } from '../wallet/wallet.service.ts';
 
 export interface CreateBookingInput {
   offerId: string;
-  scheduledAt: string;
+  slotId: string;
   meetingLink?: string;
 }
 
 export class BookingService {
-  async createBooking(learnerId: string, input: CreateBookingInput): Promise<Booking> {
-    const supabase = getSupabaseAdmin();
+  async listUserBookings(userId: string): Promise<Booking[]> {
+    return Array.from(demoStore.bookings.values())
+      .filter((b) => b.learner_id === userId || b.mentor_id === userId)
+      .map((b) => {
+        const offer = demoStore.offers.get(b.offer_id);
+        return {
+          ...b,
+          offer_title: offer?.title ?? b.offer_title,
+          has_review: Array.from(demoStore.reviews.values()).some(
+            (r) => r.booking_id === b.id
+          ),
+        };
+      })
+      .sort(
+        (a, b) =>
+          new Date(a.scheduled_at).getTime() - new Date(b.scheduled_at).getTime()
+      );
+  }
 
-    const { data: offerData, error: offerError } = await supabase
-      .from('skill_offers')
-      .select('*')
-      .eq('id', input.offerId)
-      .maybeSingle();
+  async createBooking(
+    learnerId: string,
+    input: CreateBookingInput
+  ): Promise<Booking> {
+    const offer = demoStore.offers.get(input.offerId);
+    if (!offer) throw new NotFoundError('Skill offer not found');
 
-    if (offerError) throw new Error(`Failed to fetch offer: ${offerError.message}`);
-    if (!offerData) throw new NotFoundError('Skill offer not found');
-    const offer = offerData as SkillOffer;
+    const slot = demoStore.slots.get(input.slotId);
+    if (!slot || slot.offer_id !== offer.id) {
+      throw new NotFoundError('Selected time slot not found for this offer');
+    }
 
-    const { data: walletData, error: walletError } = await supabase
-      .from('wallets')
-      .select('*')
-      .eq('user_id', learnerId)
-      .maybeSingle();
+    const wallet = demoStore.wallets.get(learnerId);
+    if (!wallet) throw new NotFoundError('Learner wallet not found');
 
-    if (walletError) throw new Error(`Failed to fetch wallet: ${walletError.message}`);
-    if (!walletData) throw new NotFoundError('Learner wallet not found');
-    const wallet = walletData as Wallet;
+    const learnerActiveBookings = Array.from(demoStore.bookings.values()).filter(
+      (b) => b.learner_id === learnerId && b.status === 'Booked'
+    );
 
+    // Enforce all 5 booking validation blocks
     validateBookingCreation({
       learnerId,
       offer,
+      slot,
       learnerWallet: wallet,
-      scheduledAt: new Date(input.scheduledAt),
+      learnerActiveBookings,
     });
 
-    const { data: bookingData, error: insertError } = await supabase
-      .from('bookings')
-      .insert({
-        offer_id: offer.id,
-        learner_id: learnerId,
-        mentor_id: offer.mentor_id,
-        scheduled_at: input.scheduledAt,
-        status: 'PENDING',
-        credits_locked: offer.credit_cost,
-        meeting_link: input.meetingLink ?? null,
-      })
-      .select('*')
-      .single();
+    const bookingId = demoStore.nextId('bk');
+    const booking: Booking = {
+      id: bookingId,
+      offer_id: offer.id,
+      offer_title: offer.title,
+      slot_id: slot.id,
+      learner_id: learnerId,
+      mentor_id: offer.mentor_id,
+      scheduled_at: slot.start_time,
+      end_at: slot.end_time,
+      status: 'Booked',
+      credits_locked: offer.credit_cost,
+      meeting_link: input.meetingLink ?? null,
+      has_review: false,
+      created_at: new Date().toISOString(),
+    };
 
-    if (insertError || !bookingData) {
-      throw new Error(`Failed to create booking: ${insertError?.message}`);
-    }
+    // Immediately deduct credits & lock slot
+    await walletService.lockCreditsInEscrow(
+      learnerId,
+      offer.credit_cost,
+      bookingId
+    );
 
-    const booking = bookingData as Booking;
+    slot.is_booked = true;
+    demoStore.bookings.set(bookingId, booking);
 
-    try {
-      await walletService.lockCreditsInEscrow(
-        learnerId,
-        offer.credit_cost,
-        booking.id
-      );
-    } catch (escrowError) {
-      // Compensating cleanup if escrow lock fails
-      await supabase.from('bookings').delete().eq('id', booking.id);
-      throw escrowError;
-    }
-
-    await supabase.from('notifications').insert({
+    demoStore.notifications.unshift({
+      id: demoStore.nextId('notif'),
       user_id: offer.mentor_id,
-      title: 'New Booking Request',
-      message: `You have a new session booking for "${offer.title}".`,
+      title: 'New Session Booked',
+      message: `A learner booked "${offer.title}" (${offer.credit_cost} CR).`,
       type: 'BOOKING_CREATED',
+      is_read: false,
+      created_at: new Date().toISOString(),
     });
 
-    return booking;
-  }
-
-  async confirmBooking(bookingId: string, mentorId: string): Promise<Booking> {
-    const supabase = getSupabaseAdmin();
-    const booking = await this.getBookingOrThrow(bookingId);
-
-    if (booking.mentor_id !== mentorId) {
-      throw new ForbiddenError('Only the mentor can confirm this booking');
-    }
-
-    assertBookingTransition(booking.status, ['PENDING'], 'confirm');
-
-    const { data, error } = await supabase
-      .from('bookings')
-      .update({ status: 'CONFIRMED' })
-      .eq('id', bookingId)
-      .select('*')
-      .single();
-
-    if (error || !data) {
-      throw new Error(`Failed to confirm booking: ${error?.message}`);
-    }
-
-    await supabase.from('audit_logs').insert({
-      actor_id: mentorId,
-      action: 'BOOKING_CONFIRMED',
-      entity_type: 'booking',
-      entity_id: bookingId,
-      metadata: { learner_id: booking.learner_id },
-    });
-
-    await supabase.from('notifications').insert({
-      user_id: booking.learner_id,
-      title: 'Booking Confirmed',
-      message: 'Your mentor has confirmed your upcoming session.',
-      type: 'BOOKING_CONFIRMED',
-    });
-
-    return data as Booking;
+    return { ...booking };
   }
 
   async completeBooking(bookingId: string, actorId: string) {
-    const supabase = getSupabaseAdmin();
-    const booking = await this.getBookingOrThrow(bookingId);
+    const booking = this.getBookingOrThrow(bookingId);
 
-    if (booking.mentor_id !== actorId && booking.learner_id !== actorId) {
-      throw new ForbiddenError('Only booking participants can complete this session');
+    if (booking.mentor_id !== actorId) {
+      throw new ForbiddenError(
+        'Only the mentor of this session can mark it Completed'
+      );
     }
 
-    assertBookingTransition(booking.status, ['CONFIRMED'], 'complete');
+    // Enforce start-time completion lock and disallow Cancelled bookings
+    assertCompletionAllowed(booking.status, new Date(booking.scheduled_at));
 
-    const releaseResult = await walletService.releaseEscrowToMentor(
+    const release = await walletService.releaseEscrowToMentor(
       booking.learner_id,
       booking.mentor_id,
       booking.credits_locked,
       booking.id
     );
 
-    const { data, error } = await supabase
-      .from('bookings')
-      .update({ status: 'COMPLETED' })
-      .eq('id', bookingId)
-      .select('*')
-      .single();
+    booking.status = 'Completed';
 
-    if (error || !data) {
-      throw new Error(`Failed to complete booking: ${error?.message}`);
-    }
-
-    await supabase.from('notifications').insert([
+    const nowIso = new Date().toISOString();
+    demoStore.notifications.unshift(
       {
+        id: demoStore.nextId('notif'),
         user_id: booking.learner_id,
         title: 'Session Completed — XP Earned!',
-        message: `Session completed! You earned +${releaseResult.learnerXpAwarded} XP.`,
+        message: `Session completed! You earned +${release.learnerXpAwarded} XP. Leave a 1–5 star rating.`,
         type: 'SESSION_COMPLETED',
+        is_read: false,
+        created_at: nowIso,
       },
       {
+        id: demoStore.nextId('notif'),
         user_id: booking.mentor_id,
-        title: 'Session Completed — Credits & XP Earned!',
-        message: `You earned ${booking.credits_locked} credits and +${releaseResult.mentorXpAwarded} XP!`,
+        title: 'Session Completed — Credits Released!',
+        message: `You received ${booking.credits_locked} CR and +${release.mentorXpAwarded} XP!`,
         type: 'SESSION_COMPLETED',
-      },
-    ]);
+        is_read: false,
+        created_at: nowIso,
+      }
+    );
 
     return {
-      booking: data as Booking,
-      release: releaseResult,
+      booking: { ...booking },
+      release,
     };
   }
 
@@ -183,14 +157,15 @@ export class BookingService {
     bookingId: string,
     actorId: string
   ): Promise<{ booking: Booking; refund: RefundCalculation }> {
-    const supabase = getSupabaseAdmin();
-    const booking = await this.getBookingOrThrow(bookingId);
+    const booking = this.getBookingOrThrow(bookingId);
 
     if (booking.learner_id !== actorId && booking.mentor_id !== actorId) {
-      throw new ForbiddenError('Only booking participants can cancel this booking');
+      throw new ForbiddenError(
+        'Only booking participants can cancel this booking'
+      );
     }
 
-    assertBookingTransition(booking.status, ['PENDING', 'CONFIRMED'], 'cancel');
+    assertBookingTransition(booking.status, ['Booked'], 'cancel');
 
     const refund = calculateCancellationRefund(
       booking.credits_locked,
@@ -205,54 +180,49 @@ export class BookingService {
       booking.credits_locked
     );
 
-    const nextStatus = refund.refundAmount > 0 ? 'REFUNDED' : 'CANCELLED';
-
-    const { data, error } = await supabase
-      .from('bookings')
-      .update({ status: nextStatus })
-      .eq('id', bookingId)
-      .select('*')
-      .single();
-
-    if (error || !data) {
-      throw new Error(`Failed to cancel booking: ${error?.message}`);
+    // Reopen freed slot
+    const slot = demoStore.slots.get(booking.slot_id);
+    if (slot) {
+      slot.is_booked = false;
     }
+
+    booking.status = 'Cancelled';
 
     const otherUserId =
       actorId === booking.learner_id ? booking.mentor_id : booking.learner_id;
+    const nowIso = new Date().toISOString();
 
-    await supabase.from('notifications').insert([
+    demoStore.notifications.unshift(
       {
+        id: demoStore.nextId('notif'),
         user_id: booking.learner_id,
         title: 'Booking Cancelled',
-        message: `Booking cancelled (${refund.refundPercentage}% refund: ${refund.refundAmount} credits).`,
+        message: `Cancelled (${refund.refundPercentage}% refund: ${refund.refundAmount} CR returned).`,
         type: 'BOOKING_CANCELLED',
+        is_read: false,
+        created_at: nowIso,
       },
       {
+        id: demoStore.nextId('notif'),
         user_id: otherUserId,
-        title: 'Booking Cancelled',
-        message: 'A scheduled session was cancelled.',
+        title: 'Session Cancelled',
+        message: 'A scheduled session was cancelled and the time slot reopened.',
         type: 'BOOKING_CANCELLED',
-      },
-    ]);
+        is_read: false,
+        created_at: nowIso,
+      }
+    );
 
     return {
-      booking: data as Booking,
+      booking: { ...booking },
       refund,
     };
   }
 
-  private async getBookingOrThrow(bookingId: string): Promise<Booking> {
-    const supabase = getSupabaseAdmin();
-    const { data, error } = await supabase
-      .from('bookings')
-      .select('*')
-      .eq('id', bookingId)
-      .maybeSingle();
-
-    if (error) throw new Error(`Failed to fetch booking: ${error.message}`);
-    if (!data) throw new NotFoundError('Booking not found');
-    return data as Booking;
+  private getBookingOrThrow(bookingId: string): Booking {
+    const booking = demoStore.bookings.get(bookingId);
+    if (!booking) throw new NotFoundError('Booking not found');
+    return booking;
   }
 }
 

@@ -5,12 +5,9 @@ export type TransactionType =
   | 'REFUND'
   | 'PENALTY';
 
-export type BookingStatus =
-  | 'PENDING'
-  | 'CONFIRMED'
-  | 'COMPLETED'
-  | 'CANCELLED'
-  | 'REFUNDED';
+export type BookingStatus = 'Booked' | 'Completed' | 'Cancelled';
+
+export type SkillLevel = 'Beginner' | 'Intermediate' | 'Advanced';
 
 export interface Profile {
   id: string;
@@ -42,34 +39,53 @@ export interface CreditLedgerEntry {
   created_at: string;
 }
 
+export interface OfferTimeSlot {
+  id: string;
+  offer_id: string;
+  start_time: string;
+  end_time: string;
+  is_booked: boolean;
+}
+
 export interface SkillOffer {
   id: string;
   mentor_id: string;
+  mentor_name?: string;
+  mentor_username?: string;
   title: string;
   description: string;
   category: string;
+  level: SkillLevel;
   credit_cost: number;
-  duration_minutes: number;
+  duration_minutes: 30 | 60;
   availability_tags: string[];
+  average_rating: number;
+  rating_count: number;
   is_active: boolean;
+  time_slots?: OfferTimeSlot[];
   created_at: string;
 }
 
 export interface Booking {
   id: string;
   offer_id: string;
+  offer_title?: string;
+  slot_id: string;
   learner_id: string;
   mentor_id: string;
   scheduled_at: string;
+  end_at: string;
   status: BookingStatus;
   credits_locked: number;
   meeting_link: string | null;
+  has_review?: boolean;
   created_at: string;
 }
 
 export interface Review {
   id: string;
   booking_id: string;
+  offer_id: string;
   reviewer_id: string;
   reviewee_id: string;
   rating: number;
@@ -85,4 +101,9 @@ export interface Notification {
   type: string;
   is_read: boolean;
   created_at: string;
+}
+
+export interface DemoMemberSummary {
+  profile: Profile;
+  wallet: Wallet;
 }

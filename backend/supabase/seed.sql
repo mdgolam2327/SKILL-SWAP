@@ -1,2 +1,5 @@
--- SkillSwap: The Learning Arena — Development Seed Data
--- Run after 001_initial_schema.sql in local/dev environments.
+-- SkillSwap: The Learning Arena — Demo Seed Reference
+-- 5 fictional demo members (10 starting credits each) and 14 skill offers
+-- (30 or 60 min durations, 1-5 credits, Beginner/Intermediate/Advanced levels)
+-- Note: The Node.js backend DemoStore automatically seeds and resets this dataset
+-- in memory via POST /api/demo/reset without requiring Supabase Auth signups.

@@ -1,3 +1,4 @@
+import { useAuthStore } from '../stores/useAuthStore.ts';
 import { supabase } from './supabase.ts';
 
 const API_BASE_URL =
@@ -25,8 +26,11 @@ export async function apiRequest<T>(
   options: RequestInit = {}
 ): Promise<T> {
   const token = await getAccessToken();
+  const activeMemberId = useAuthStore.getState().activeMemberId;
+
   const headers = new Headers(options.headers);
   headers.set('Content-Type', 'application/json');
+  headers.set('X-Demo-User-Id', activeMemberId);
   if (token) {
     headers.set('Authorization', `Bearer ${token}`);
   }

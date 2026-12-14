@@ -1,14 +1,26 @@
 import { useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { motion } from 'framer-motion';
-import { Bot, Clock, Coins, Sparkles, X } from 'lucide-react';
+import {
+  Bot,
+  CalendarClock,
+  Clock,
+  Coins,
+  Sparkles,
+  Star,
+  User,
+  X,
+} from 'lucide-react';
 import { HolographicCard } from '../../components/effects/HolographicCard.tsx';
 import { useSound } from '../../hooks/useSound.ts';
 import { apiRequest } from '../../lib/api.ts';
 import { useAuthStore } from '../../stores/useAuthStore.ts';
-import type { Booking, SkillOffer } from '../../types/domain.ts';
+import type { Booking, OfferTimeSlot, SkillOffer } from '../../types/domain.ts';
 import { useAiAssistantDrawer } from '../ai-assistant/AiMentorAssistant.tsx';
-import { SmartSearchBar } from '../ai-assistant/SmartSearchBar.tsx';
+import {
+  SmartSearchBar,
+  type OfferSortOption,
+} from '../ai-assistant/SmartSearchBar.tsx';
 
 const CATEGORIES = [
   'All',
@@ -18,34 +30,44 @@ const CATEGORIES = [
   'UI/UX',
   'DevOps',
   'Audio & 3D',
+  'Music & Creative',
 ];
+
+function getOpenSlots(offer: SkillOffer): OfferTimeSlot[] {
+  const nowMs = Date.now();
+  return (offer.time_slots ?? []).filter(
+    (s) => !s.is_booked && new Date(s.start_time).getTime() > nowMs
+  );
+}
 
 export function MarketplacePage() {
   const [category, setCategory] = useState('All');
-  const [maxCredits, setMaxCredits] = useState('');
+  const [level, setLevel] = useState('All');
+  const [sort, setSort] = useState<OfferSortOption>('newest');
   const [search, setSearch] = useState('');
   const [aiFilteredOffers, setAiFilteredOffers] = useState<SkillOffer[] | null>(
     null
   );
   const [selectedOffer, setSelectedOffer] = useState<SkillOffer | null>(null);
-  const [scheduledAt, setScheduledAt] = useState('');
+  const [selectedSlotId, setSelectedSlotId] = useState('');
   const [bookingFeedback, setBookingFeedback] = useState<{
     type: 'success' | 'error';
     message: string;
   } | null>(null);
 
-  const { user } = useAuthStore();
+  const activeMemberId = useAuthStore((s) => s.activeMemberId);
   const { play } = useSound();
   const openAiDrawer = useAiAssistantDrawer((s) => s.open);
   const queryClient = useQueryClient();
 
   const queryParams = new URLSearchParams();
   if (category !== 'All') queryParams.set('category', category);
-  if (maxCredits) queryParams.set('maxCredits', maxCredits);
+  if (level !== 'All') queryParams.set('level', level);
+  if (sort !== 'newest') queryParams.set('sort', sort);
   if (search.trim()) queryParams.set('q', search.trim());
 
   const { data, isLoading, isError, error } = useQuery({
-    queryKey: ['offers', category, maxCredits, search],
+    queryKey: ['offers', category, level, sort, search],
     queryFn: () =>
       apiRequest<{ offers: SkillOffer[] }>(
         `/api/offers${queryParams.toString() ? `?${queryParams.toString()}` : ''}`
@@ -53,21 +75,23 @@ export function MarketplacePage() {
   });
 
   const bookMutation = useMutation({
-    mutationFn: (payload: { offerId: string; scheduledAt: string }) =>
+    mutationFn: (payload: { offerId: string; slotId: string }) =>
       apiRequest<{ booking: Booking }>('/api/bookings', {
         method: 'POST',
         body: JSON.stringify(payload),
       }),
-    onSuccess: () => {
+    onSuccess: (res) => {
       play('bookingSuccess');
       play('creditDeducted');
       setBookingFeedback({
         type: 'success',
-        message: 'Session booked and credits locked in escrow!',
+        message: `Booked! ID: ${res.booking.id} · ${res.booking.credits_locked} CR deducted.`,
       });
       setSelectedOffer(null);
-      setScheduledAt('');
+      setSelectedSlotId('');
+      void queryClient.invalidateQueries({ queryKey: ['offers'] });
       void queryClient.invalidateQueries({ queryKey: ['wallet'] });
+      void queryClient.invalidateQueries({ queryKey: ['demo-members'] });
       void queryClient.invalidateQueries({ queryKey: ['bookings'] });
       void queryClient.invalidateQueries({ queryKey: ['notifications'] });
     },
@@ -82,10 +106,9 @@ export function MarketplacePage() {
 
   const handleConfirmBooking = (e: FormEvent) => {
     e.preventDefault();
-    if (!selectedOffer || !scheduledAt) return;
+    if (!selectedOffer || !selectedSlotId) return;
     play('buttonClick');
-    const isoDate = new Date(scheduledAt).toISOString();
-    bookMutation.mutate({ offerId: selectedOffer.id, scheduledAt: isoDate });
+    bookMutation.mutate({ offerId: selectedOffer.id, slotId: selectedSlotId });
   };
 
   const offers = aiFilteredOffers ?? data?.offers ?? [];
@@ -101,7 +124,7 @@ export function MarketplacePage() {
             LEARNING ARENA MARKETPLACE
           </h1>
           <p className="mt-1 text-sm text-slate-400">
-            Select a mentor pod to lock credits in escrow and schedule your live learning session.
+            Browse mentor pods, pick a concrete time slot, and exchange credits in the Arena.
           </p>
         </div>
 
@@ -118,13 +141,14 @@ export function MarketplacePage() {
         </button>
       </div>
 
-      {/* Filters & AI Smart Search */}
       <SmartSearchBar
         categories={CATEGORIES}
         category={category}
         onCategoryChange={setCategory}
-        maxCredits={maxCredits}
-        onMaxCreditsChange={setMaxCredits}
+        level={level}
+        onLevelChange={setLevel}
+        sort={sort}
+        onSortChange={setSort}
         search={search}
         onSearchChange={setSearch}
         onAiResults={(aiOffers) => setAiFilteredOffers(aiOffers)}
@@ -149,13 +173,12 @@ export function MarketplacePage() {
         </div>
       )}
 
-      {/* Skill Stations Grid */}
       {isLoading ? (
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
           {[1, 2, 3].map((n) => (
             <div
               key={n}
-              className="h-52 animate-pulse rounded-xl border border-slate-800 bg-[#0F1420]/60"
+              className="h-56 animate-pulse rounded-xl border border-slate-800 bg-[#0F1420]/60"
             />
           ))}
         </div>
@@ -177,74 +200,113 @@ export function MarketplacePage() {
         </HolographicCard>
       ) : (
         <div className="grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-3">
-          {offers.map((offer, idx) => (
-            <motion.div
-              key={offer.id}
-              initial={{ opacity: 0, y: 12 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.22, delay: idx * 0.04 }}
-            >
-              <HolographicCard accent="cyan" interactive className="flex h-full flex-col justify-between">
-                <div>
-                  <div className="mb-3 flex items-center justify-between gap-2">
-                    <span className="rounded-md border border-[#00F0FF]/30 bg-[#00F0FF]/10 px-2 py-0.5 font-mono text-[11px] font-medium text-[#00F0FF]">
-                      {offer.category}
-                    </span>
-                    <span className="flex items-center gap-1 font-mono text-xs font-bold text-[#FF5E00]">
-                      <Coins className="h-3.5 w-3.5" />
-                      {offer.credit_cost} CR
-                    </span>
+          {offers.map((offer, idx) => {
+            const openSlots = getOpenSlots(offer);
+            const isFullyBooked = openSlots.length === 0;
+            const isOwnOffer = activeMemberId === offer.mentor_id;
+
+            return (
+              <motion.div
+                key={offer.id}
+                initial={{ opacity: 0, y: 12 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.22, delay: idx * 0.03 }}
+              >
+                <HolographicCard
+                  accent={isFullyBooked ? 'neutral' : 'cyan'}
+                  interactive={!isFullyBooked}
+                  className="flex h-full flex-col justify-between"
+                >
+                  <div>
+                    <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-1.5">
+                        <span className="rounded-md border border-[#00F0FF]/30 bg-[#00F0FF]/10 px-2 py-0.5 font-mono text-[11px] font-medium text-[#00F0FF]">
+                          {offer.category}
+                        </span>
+                        <span className="rounded-md border border-slate-700 bg-slate-800/80 px-2 py-0.5 font-mono text-[10px] text-slate-300">
+                          {offer.level}
+                        </span>
+                      </div>
+
+                      <span className="flex items-center gap-1 font-mono text-xs font-bold text-[#FF5E00]">
+                        <Coins className="h-3.5 w-3.5" />
+                        {offer.credit_cost} CR
+                      </span>
+                    </div>
+
+                    <h2 className="font-display text-base font-bold text-white">
+                      {offer.title}
+                    </h2>
+
+                    <div className="mt-1.5 flex items-center justify-between text-xs text-slate-400">
+                      <span className="flex items-center gap-1">
+                        <User className="h-3.5 w-3.5 text-[#00F0FF]" />
+                        {offer.mentor_name ?? offer.mentor_username ?? 'Mentor'}
+                      </span>
+                      <span className="flex items-center gap-1 font-mono text-[#00F0FF]">
+                        <Star className="h-3.5 w-3.5 fill-[#00F0FF]" />
+                        {offer.rating_count > 0
+                          ? `${offer.average_rating.toFixed(1)} (${offer.rating_count})`
+                          : 'New'}
+                      </span>
+                    </div>
+
+                    <p className="mt-2.5 line-clamp-3 text-xs leading-relaxed text-slate-400">
+                      {offer.description}
+                    </p>
                   </div>
 
-                  <h2 className="font-display text-base font-bold text-white">
-                    {offer.title}
-                  </h2>
-                  <p className="mt-2 line-clamp-3 text-xs leading-relaxed text-slate-400">
-                    {offer.description}
-                  </p>
-                </div>
+                  <div className="mt-5 border-t border-slate-800/80 pt-3">
+                    <div className="mb-3 flex items-center justify-between text-xs text-slate-400">
+                      <span className="flex items-center gap-1 font-mono">
+                        <Clock className="h-3.5 w-3.5 text-[#00F0FF]" />
+                        {offer.duration_minutes} min
+                      </span>
 
-                <div className="mt-5 border-t border-slate-800/80 pt-3">
-                  <div className="mb-3 flex items-center justify-between text-xs text-slate-400">
-                    <span className="flex items-center gap-1 font-mono">
-                      <Clock className="h-3.5 w-3.5 text-[#00F0FF]" />
-                      {offer.duration_minutes} min
-                    </span>
-                    <span className="truncate font-mono text-[11px]">
-                      {offer.availability_tags.slice(0, 2).join(' · ') || 'Flexible'}
-                    </span>
+                      {isFullyBooked ? (
+                        <span className="rounded border border-[#FF5E00]/50 bg-[#FF5E00]/15 px-2 py-0.5 font-mono text-[11px] font-bold text-[#FF5E00]">
+                          Fully Booked
+                        </span>
+                      ) : (
+                        <span className="font-mono text-[11px] text-[#00F0FF]">
+                          {openSlots.length} open{' '}
+                          {openSlots.length === 1 ? 'slot' : 'slots'}
+                        </span>
+                      )}
+                    </div>
+
+                    <button
+                      type="button"
+                      disabled={isFullyBooked || isOwnOffer}
+                      onClick={() => {
+                        play('buttonClick');
+                        setBookingFeedback(null);
+                        setSelectedOffer(offer);
+                        setSelectedSlotId(openSlots[0]?.id ?? '');
+                      }}
+                      className="w-full rounded-lg border border-[#00F0FF]/40 bg-[#00F0FF]/15 py-2 font-display text-xs font-semibold tracking-wider text-[#00F0FF] uppercase transition hover:bg-[#00F0FF]/25 disabled:cursor-not-allowed disabled:border-slate-700 disabled:bg-slate-800/60 disabled:text-slate-400"
+                    >
+                      {isFullyBooked
+                        ? 'Fully Booked'
+                        : isOwnOffer
+                          ? 'Your Station'
+                          : 'Select Time Slot'}
+                    </button>
                   </div>
-
-                  <button
-                    type="button"
-                    disabled={!user || user.id === offer.mentor_id}
-                    onClick={() => {
-                      play('buttonClick');
-                      setBookingFeedback(null);
-                      setSelectedOffer(offer);
-                    }}
-                    className="w-full rounded-lg border border-[#00F0FF]/40 bg-[#00F0FF]/15 py-2 font-display text-xs font-semibold tracking-wider text-[#00F0FF] uppercase transition hover:bg-[#00F0FF]/25 disabled:cursor-not-allowed disabled:opacity-40"
-                  >
-                    {!user
-                      ? 'Sign In to Book'
-                      : user.id === offer.mentor_id
-                        ? 'Your Station'
-                        : 'Reserve Learning Pod'}
-                  </button>
-                </div>
-              </HolographicCard>
-            </motion.div>
-          ))}
+                </HolographicCard>
+              </motion.div>
+            );
+          })}
         </div>
       )}
 
-      {/* Booking Modal */}
+      {/* Concrete Time Slot Booking Modal */}
       {selectedOffer && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
           <HolographicCard accent="cyan" className="w-full max-w-md">
             <div className="mb-4 flex items-center justify-between">
               <h3 className="font-display text-base font-bold text-white">
-                LOCK ESCROW &amp; SCHEDULE
+                CHOOSE TIME SLOT
               </h3>
               <button
                 type="button"
@@ -258,25 +320,52 @@ export function MarketplacePage() {
               </button>
             </div>
 
-            <p className="text-sm font-medium text-[#00F0FF]">{selectedOffer.title}</p>
+            <p className="text-sm font-medium text-[#00F0FF]">
+              {selectedOffer.title}
+            </p>
             <p className="mt-1 font-mono text-xs text-slate-400">
               Cost: {selectedOffer.credit_cost} CR · Duration:{' '}
-              {selectedOffer.duration_minutes} min
+              {selectedOffer.duration_minutes} min · {selectedOffer.level}
             </p>
 
             <form onSubmit={handleConfirmBooking} className="mt-4 space-y-4">
-              <label className="block">
-                <span className="mb-1.5 block text-xs font-medium text-slate-300">
-                  Session Date &amp; Time
+              <div className="space-y-2">
+                <span className="block text-xs font-medium text-slate-300">
+                  Available Time Slots (Next 7 Days)
                 </span>
-                <input
-                  type="datetime-local"
-                  required
-                  value={scheduledAt}
-                  onChange={(e) => setScheduledAt(e.target.value)}
-                  className="w-full rounded-lg border border-slate-700 bg-[#07090E] px-3 py-2 font-mono text-sm text-white outline-none focus:border-[#00F0FF]"
-                />
-              </label>
+                {getOpenSlots(selectedOffer).map((slot) => (
+                  <label
+                    key={slot.id}
+                    className={`flex cursor-pointer items-center justify-between rounded-lg border p-2.5 text-xs transition ${
+                      selectedSlotId === slot.id
+                        ? 'border-[#00F0FF] bg-[#00F0FF]/15 text-white'
+                        : 'border-slate-700 bg-[#07090E] text-slate-300 hover:border-slate-500'
+                    }`}
+                  >
+                    <span className="flex items-center gap-2 font-mono">
+                      <CalendarClock className="h-3.5 w-3.5 text-[#00F0FF]" />
+                      {new Date(slot.start_time).toLocaleString()}
+                    </span>
+                    <input
+                      type="radio"
+                      name="slotId"
+                      value={slot.id}
+                      checked={selectedSlotId === slot.id}
+                      onChange={() => {
+                        play('buttonClick');
+                        setSelectedSlotId(slot.id);
+                      }}
+                      className="accent-[#00F0FF]"
+                    />
+                  </label>
+                ))}
+              </div>
+
+              {bookingFeedback?.type === 'error' && (
+                <div className="rounded-lg border border-[#FF5E00]/40 bg-[#FF5E00]/10 p-2.5 text-xs text-[#FF5E00]">
+                  {bookingFeedback.message}
+                </div>
+              )}
 
               <div className="flex gap-2">
                 <button
@@ -291,10 +380,12 @@ export function MarketplacePage() {
                 </button>
                 <button
                   type="submit"
-                  disabled={bookMutation.isPending}
+                  disabled={!selectedSlotId || bookMutation.isPending}
                   className="flex-1 rounded-lg border border-[#00F0FF]/50 bg-[#00F0FF]/20 py-2 font-display text-xs font-bold text-[#00F0FF] uppercase hover:bg-[#00F0FF]/30 disabled:opacity-50"
                 >
-                  {bookMutation.isPending ? 'Locking...' : 'Confirm & Lock'}
+                  {bookMutation.isPending
+                    ? 'Booking...'
+                    : `Book (${selectedOffer.credit_cost} CR)`}
                 </button>
               </div>
             </form>

@@ -38,7 +38,7 @@ export function AudioControlDeck() {
           className="flex items-center gap-1.5 rounded-lg border border-[#00F0FF]/40 bg-[#00F0FF]/10 px-3 py-1.5 text-xs font-semibold tracking-wider text-[#00F0FF] uppercase transition hover:bg-[#00F0FF]/20"
         >
           <Volume2 className="h-3.5 w-3.5" />
-          Enable Audio
+          Enable Sound
         </button>
       ) : (
         <>

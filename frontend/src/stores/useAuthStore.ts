@@ -1,44 +1,30 @@
-import type { User } from '@supabase/supabase-js';
 import { create } from 'zustand';
-import { supabase } from '../lib/supabase.ts';
+import { persist } from 'zustand/middleware';
 
-interface AuthState {
-  user: User | null;
-  loading: boolean;
-  initialized: boolean;
-  init: () => () => void;
-  signOut: () => Promise<void>;
+export const DEFAULT_DEMO_MEMBER_ID = 'demo-aria';
+
+interface DemoSessionState {
+  activeMemberId: string;
+  user: { id: string };
+  setActiveMemberId: (id: string) => void;
 }
 
-export const useAuthStore = create<AuthState>((set, get) => ({
-  user: null,
-  loading: true,
-  initialized: false,
-
-  init: () => {
-    if (get().initialized || !supabase) {
-      set({ loading: false, initialized: true });
-      return () => {};
+export const useAuthStore = create<DemoSessionState>()(
+  persist(
+    (set) => ({
+      activeMemberId: DEFAULT_DEMO_MEMBER_ID,
+      user: { id: DEFAULT_DEMO_MEMBER_ID },
+      setActiveMemberId: (id: string) =>
+        set({ activeMemberId: id, user: { id } }),
+    }),
+    {
+      name: 'skillswap-demo-member',
+      partialize: (state) => ({ activeMemberId: state.activeMemberId }),
+      onRehydrateStorage: () => (state) => {
+        if (state) {
+          state.user = { id: state.activeMemberId || DEFAULT_DEMO_MEMBER_ID };
+        }
+      },
     }
-
-    set({ initialized: true });
-
-    supabase.auth.getSession().then(({ data }) => {
-      set({ user: data.session?.user ?? null, loading: false });
-    });
-
-    const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
-      set({ user: session?.user ?? null, loading: false });
-    });
-
-    return () => {
-      listener.subscription.unsubscribe();
-    };
-  },
-
-  signOut: async () => {
-    if (!supabase) return;
-    await supabase.auth.signOut();
-    set({ user: null });
-  },
-}));
+  )
+);

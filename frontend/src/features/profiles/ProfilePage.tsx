@@ -1,49 +1,23 @@
 import { useQuery } from '@tanstack/react-query';
 import { Award, ShieldCheck, Star, Zap } from 'lucide-react';
 import { HolographicCard } from '../../components/effects/HolographicCard.tsx';
-import { supabase } from '../../lib/supabase.ts';
+import { apiRequest } from '../../lib/api.ts';
 import { useAuthStore } from '../../stores/useAuthStore.ts';
 import type { Profile, Review } from '../../types/domain.ts';
 
 export function ProfilePage() {
-  const { user } = useAuthStore();
+  const activeMemberId = useAuthStore((s) => s.activeMemberId);
 
-  const { data: profile, isLoading } = useQuery({
-    queryKey: ['profile', user?.id],
-    enabled: Boolean(user?.id && supabase),
-    queryFn: async () => {
-      const { data } = await supabase!
-        .from('profiles')
-        .select('*')
-        .eq('id', user!.id)
-        .maybeSingle();
-      return data as Profile | null;
-    },
+  const { data, isLoading } = useQuery({
+    queryKey: ['profile', activeMemberId],
+    queryFn: () =>
+      apiRequest<{ profile: Profile; reviews: Review[] }>(
+        `/api/demo/profile/${activeMemberId}`
+      ),
   });
 
-  const { data: reviews = [] } = useQuery({
-    queryKey: ['reviews', user?.id],
-    enabled: Boolean(user?.id && supabase),
-    queryFn: async () => {
-      const { data } = await supabase!
-        .from('reviews')
-        .select('*')
-        .eq('reviewee_id', user!.id)
-        .order('created_at', { ascending: false });
-      return (data ?? []) as Review[];
-    },
-  });
-
-  if (!user) {
-    return (
-      <HolographicCard accent="cyan">
-        <p className="text-sm text-slate-300">
-          Sign in to view your Holographic Arena Badge, XP progression, and reviews.
-        </p>
-      </HolographicCard>
-    );
-  }
-
+  const profile = data?.profile;
+  const reviews = data?.reviews ?? [];
   const xp = profile?.xp_points ?? 0;
   const level = profile?.level ?? 1;
   const xpProgress = xp % 100;
@@ -63,7 +37,6 @@ export function ProfilePage() {
         <div className="h-44 animate-pulse rounded-xl border border-slate-800 bg-[#0F1420]/60" />
       ) : (
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-[1fr_1.2fr]">
-          {/* Holographic Badge */}
           <HolographicCard accent="cyan">
             <div className="flex items-center gap-4">
               <div className="flex h-16 w-16 items-center justify-center rounded-2xl border border-[#00F0FF]/50 bg-[#00F0FF]/10 text-[#00F0FF] glow-cyan">
@@ -71,7 +44,7 @@ export function ProfilePage() {
               </div>
               <div>
                 <div className="font-display text-lg font-bold text-white">
-                  {profile?.full_name || profile?.username || user.email}
+                  {profile?.full_name || profile?.username || activeMemberId}
                 </div>
                 <div className="font-mono text-xs text-[#00F0FF]">
                   @{profile?.username ?? 'operator'} · LEVEL {level}
@@ -80,10 +53,10 @@ export function ProfilePage() {
             </div>
 
             <p className="mt-4 text-xs leading-relaxed text-slate-400">
-              {profile?.bio || 'Peer-to-peer learner & mentor in the SkillSwap Arena.'}
+              {profile?.bio ||
+                'Peer-to-peer learner & mentor in the SkillSwap Arena.'}
             </p>
 
-            {/* XP Progress */}
             <div className="mt-5 rounded-lg border border-slate-800 bg-[#07090E]/80 p-3.5">
               <div className="mb-1.5 flex items-center justify-between text-xs">
                 <span className="flex items-center gap-1 font-mono text-[#00F0FF]">
@@ -145,7 +118,6 @@ export function ProfilePage() {
             </div>
           </HolographicCard>
 
-          {/* Completed Session Reviews */}
           <HolographicCard accent="neutral">
             <div className="mb-4 flex items-center justify-between">
               <div className="flex items-center gap-2">

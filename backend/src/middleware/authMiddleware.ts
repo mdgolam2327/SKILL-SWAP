@@ -1,4 +1,5 @@
 import type { NextFunction, Request, Response } from 'express';
+import { demoStore } from '../database/demoStore.ts';
 import { getSupabaseAdmin } from '../database/supabase.ts';
 import { UnauthorizedError } from '../utils/errors.ts';
 
@@ -17,8 +18,8 @@ declare global {
 }
 
 /**
- * Verifies the Supabase JWT from the Authorization Bearer header,
- * attaches req.user, and rejects unauthorized requests.
+ * Resolves the active user either from the Demo Member Switcher header
+ * (`X-Demo-User-Id`) or from a Supabase Bearer JWT.
  */
 export async function authMiddleware(
   req: Request,
@@ -26,9 +27,25 @@ export async function authMiddleware(
   next: NextFunction
 ): Promise<void> {
   try {
+    const demoUserId = req.headers['x-demo-user-id'];
+    if (typeof demoUserId === 'string' && demoUserId.trim().length > 0) {
+      const member = demoStore.profiles.get(demoUserId.trim());
+      if (!member) {
+        throw new UnauthorizedError(`Unknown demo member: ${demoUserId}`);
+      }
+      req.user = {
+        id: member.id,
+        role: 'demo',
+      };
+      next();
+      return;
+    }
+
     const authHeader = req.headers.authorization;
     if (!authHeader || !authHeader.startsWith('Bearer ')) {
-      throw new UnauthorizedError('Missing or malformed Authorization header');
+      throw new UnauthorizedError(
+        'Missing X-Demo-User-Id or Authorization Bearer header'
+      );
     }
 
     const token = authHeader.slice('Bearer '.length).trim();

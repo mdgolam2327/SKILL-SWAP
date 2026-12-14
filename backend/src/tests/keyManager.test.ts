@@ -43,9 +43,9 @@ describe('AI KeyManager & Circuit Breaker', () => {
     const km = new KeyManager({
       pools: {
         gemini: ['g-key-1'],
-        openai: ['o-key-1'],
+        openrouter: ['or-key-1'],
       },
-      providerOrder: ['gemini', 'openai'],
+      providerOrder: ['gemini', 'openrouter'],
     });
 
     const { result, selected } = await km.executeWithFailover(async (sel) => {
@@ -55,8 +55,8 @@ describe('AI KeyManager & Circuit Breaker', () => {
       return `served-by-${sel.provider}`;
     });
 
-    assert.equal(result, 'served-by-openai');
-    assert.equal(selected.provider, 'openai');
+    assert.equal(result, 'served-by-openrouter');
+    assert.equal(selected.provider, 'openrouter');
   });
 
   it('opens circuit breaker after 3 consecutive failures and recovers after cooldown', () => {
@@ -95,8 +95,8 @@ describe('AI KeyManager & Circuit Breaker', () => {
   it('never exposes raw API keys in health snapshots', () => {
     const secretKey = 'super-secret-live-key-xyz';
     const km = new KeyManager({
-      pools: { groq: [secretKey] },
-      providerOrder: ['groq'],
+      pools: { cloudflare: [secretKey] },
+      providerOrder: ['cloudflare'],
     });
 
     const serialized = JSON.stringify(km.getPoolHealth());

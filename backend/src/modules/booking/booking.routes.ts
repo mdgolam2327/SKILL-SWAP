@@ -7,13 +7,22 @@ import { bookingService } from './booking.service.ts';
 export const bookingRouter = Router();
 
 const bookingIdParamsSchema = z.object({
-  id: z.string().uuid(),
+  id: z.string().trim().min(1),
 });
 
 const createBookingBodySchema = z.object({
-  offerId: z.string().uuid(),
-  scheduledAt: z.string().datetime(),
+  offerId: z.string().trim().min(1),
+  slotId: z.string().trim().min(1),
   meetingLink: z.string().url().optional(),
+});
+
+bookingRouter.get('/me', authMiddleware, async (req, res, next) => {
+  try {
+    const bookings = await bookingService.listUserBookings(req.user!.id);
+    res.json({ bookings });
+  } catch (err) {
+    next(err);
+  }
 });
 
 bookingRouter.post(
@@ -24,23 +33,6 @@ bookingRouter.post(
     try {
       const booking = await bookingService.createBooking(req.user!.id, req.body);
       res.status(201).json({ booking });
-    } catch (err) {
-      next(err);
-    }
-  }
-);
-
-bookingRouter.patch(
-  '/:id/confirm',
-  authMiddleware,
-  validateRequest({ params: bookingIdParamsSchema }),
-  async (req, res, next) => {
-    try {
-      const booking = await bookingService.confirmBooking(
-        req.params.id as string,
-        req.user!.id
-      );
-      res.json({ booking });
     } catch (err) {
       next(err);
     }

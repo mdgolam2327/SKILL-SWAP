@@ -4,9 +4,8 @@ import { Edit3, Plus, Power, Sparkles } from 'lucide-react';
 import { HolographicCard } from '../../components/effects/HolographicCard.tsx';
 import { useSound } from '../../hooks/useSound.ts';
 import { apiRequest } from '../../lib/api.ts';
-import { supabase } from '../../lib/supabase.ts';
 import { useAuthStore } from '../../stores/useAuthStore.ts';
-import type { SkillOffer } from '../../types/domain.ts';
+import type { SkillLevel, SkillOffer } from '../../types/domain.ts';
 
 const CATEGORIES = [
   'Full-Stack',
@@ -15,10 +14,11 @@ const CATEGORIES = [
   'UI/UX',
   'DevOps',
   'Audio & 3D',
+  'Music & Creative',
 ];
 
 export function MentorDeskPage() {
-  const { user } = useAuthStore();
+  const activeMemberId = useAuthStore((s) => s.activeMemberId);
   const { play } = useSound();
   const queryClient = useQueryClient();
 
@@ -26,35 +26,30 @@ export function MentorDeskPage() {
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [category, setCategory] = useState('Full-Stack');
-  const [creditCost, setCreditCost] = useState(50);
-  const [durationMinutes, setDurationMinutes] = useState(45);
-  const [tagsText, setTagsText] = useState('Evenings UTC, Weekends');
+  const [level, setLevel] = useState<SkillLevel>('Beginner');
+  const [creditCost, setCreditCost] = useState(3);
+  const [durationMinutes, setDurationMinutes] = useState<30 | 60>(30);
+  const [tagsText, setTagsText] = useState('Weekend, Evening');
   const [aiNotes, setAiNotes] = useState('');
   const [aiShimmer, setAiShimmer] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
 
-  const { data: myOffers = [], isLoading } = useQuery({
-    queryKey: ['my-offers', user?.id],
-    enabled: Boolean(user?.id && supabase),
-    queryFn: async () => {
-      const { data, error } = await supabase!
-        .from('skill_offers')
-        .select('*')
-        .eq('mentor_id', user!.id)
-        .order('created_at', { ascending: false });
-      if (error) throw error;
-      return (data ?? []) as SkillOffer[];
-    },
+  const { data, isLoading } = useQuery({
+    queryKey: ['my-offers', activeMemberId],
+    queryFn: () => apiRequest<{ offers: SkillOffer[] }>('/api/offers/mine'),
   });
+
+  const myOffers = data?.offers ?? [];
 
   const resetForm = () => {
     setEditingId(null);
     setTitle('');
     setDescription('');
     setCategory('Full-Stack');
-    setCreditCost(50);
-    setDurationMinutes(45);
-    setTagsText('Evenings UTC, Weekends');
+    setLevel('Beginner');
+    setCreditCost(3);
+    setDurationMinutes(30);
+    setTagsText('Weekend, Evening');
   };
 
   const invalidateOffers = () => {
@@ -67,8 +62,9 @@ export function MentorDeskPage() {
       title: string;
       description: string;
       category: string;
+      level: SkillLevel;
       creditCost: number;
-      durationMinutes: number;
+      durationMinutes: 30 | 60;
       availabilityTags: string[];
     }) =>
       apiRequest('/api/offers', {
@@ -77,13 +73,17 @@ export function MentorDeskPage() {
       }),
     onSuccess: () => {
       play('bookingSuccess');
-      setStatusMessage('Skill Station deployed to the Arena!');
+      setStatusMessage(
+        'Skill Station deployed with 3 upcoming time slots over the next 7 days!'
+      );
       resetForm();
       invalidateOffers();
     },
     onError: (err) => {
       play('bookingFailed');
-      setStatusMessage(err instanceof Error ? err.message : 'Failed to create offer');
+      setStatusMessage(
+        err instanceof Error ? err.message : 'Failed to create offer'
+      );
     },
   });
 
@@ -118,8 +118,9 @@ export function MentorDeskPage() {
           title: string;
           description: string;
           category: string;
+          level: SkillLevel;
           suggestedCreditCost: number;
-          suggestedDurationMinutes: number;
+          suggestedDurationMinutes: 30 | 60;
           availabilityTags: string[];
         };
       }>('/api/ai/generate-offer', {
@@ -133,12 +134,9 @@ export function MentorDeskPage() {
       if (CATEGORIES.includes(draft.category)) {
         setCategory(draft.category);
       }
-      if (draft.suggestedCreditCost > 0) {
-        setCreditCost(draft.suggestedCreditCost);
-      }
-      if (draft.suggestedDurationMinutes >= 15) {
-        setDurationMinutes(draft.suggestedDurationMinutes);
-      }
+      setLevel(draft.level);
+      setCreditCost(Math.min(5, Math.max(1, draft.suggestedCreditCost)));
+      setDurationMinutes(draft.suggestedDurationMinutes === 60 ? 60 : 30);
       if (draft.availabilityTags?.length) {
         setTagsText(draft.availabilityTags.join(', '));
       }
@@ -153,16 +151,6 @@ export function MentorDeskPage() {
       );
     },
   });
-
-  if (!user) {
-    return (
-      <HolographicCard accent="orange">
-        <p className="text-sm text-slate-300">
-          Sign in to deploy and manage your Mentor Skill Stations.
-        </p>
-      </HolographicCard>
-    );
-  }
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
@@ -179,8 +167,9 @@ export function MentorDeskPage() {
           title,
           description,
           category,
+          level,
           creditCost: Number(creditCost),
-          durationMinutes: Number(durationMinutes),
+          durationMinutes,
           availabilityTags,
         },
       });
@@ -189,8 +178,9 @@ export function MentorDeskPage() {
         title,
         description,
         category,
+        level,
         creditCost: Number(creditCost),
-        durationMinutes: Number(durationMinutes),
+        durationMinutes,
         availabilityTags,
       });
     }
@@ -202,6 +192,7 @@ export function MentorDeskPage() {
     setTitle(offer.title);
     setDescription(offer.description);
     setCategory(offer.category);
+    setLevel(offer.level);
     setCreditCost(offer.credit_cost);
     setDurationMinutes(offer.duration_minutes);
     setTagsText(offer.availability_tags.join(', '));
@@ -225,7 +216,6 @@ export function MentorDeskPage() {
       )}
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-[1.05fr_1fr]">
-        {/* Create / Edit Form */}
         <HolographicCard
           accent="orange"
           className={
@@ -252,7 +242,7 @@ export function MentorDeskPage() {
                 type="text"
                 value={aiNotes}
                 onChange={(e) => setAiNotes(e.target.value)}
-                placeholder='Rough notes: e.g. "teach react hooks 45 mins beginner"'
+                placeholder='Rough notes: e.g. "teach react hooks 60 mins intermediate"'
                 className="flex-1 rounded-lg border border-slate-700 bg-[#0F1420] px-3 py-1.5 text-xs text-white outline-none focus:border-[#00F0FF]"
               />
               <button
@@ -265,27 +255,33 @@ export function MentorDeskPage() {
                 className="flex shrink-0 items-center justify-center gap-1.5 rounded-lg border border-[#00F0FF]/45 bg-[#00F0FF]/15 px-3 py-1.5 font-display text-[11px] font-bold text-[#00F0FF] uppercase transition hover:bg-[#00F0FF]/25 disabled:opacity-45"
               >
                 <Sparkles className="h-3.5 w-3.5" />
-                {generateMutation.isPending ? 'Generating...' : 'Generate with AI'}
+                {generateMutation.isPending
+                  ? 'Generating...'
+                  : 'Generate with AI'}
               </button>
             </div>
           </div>
 
           <form onSubmit={handleSubmit} className="space-y-4">
             <label className="block">
-              <span className="mb-1 block text-xs text-slate-300">Station Title</span>
+              <span className="mb-1 block text-xs text-slate-300">
+                Station Title
+              </span>
               <input
                 type="text"
                 required
                 minLength={3}
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
-                placeholder="React 19 Architecture & Performance Lab"
+                placeholder="React 19 Architecture & Hooks Lab"
                 className="w-full rounded-lg border border-slate-700 bg-[#07090E] px-3 py-2 text-sm text-white outline-none focus:border-[#FF5E00]"
               />
             </label>
 
             <label className="block">
-              <span className="mb-1 block text-xs text-slate-300">Description</span>
+              <span className="mb-1 block text-xs text-slate-300">
+                Description
+              </span>
               <textarea
                 rows={3}
                 required
@@ -297,9 +293,11 @@ export function MentorDeskPage() {
               />
             </label>
 
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <label className="block">
-                <span className="mb-1 block text-xs text-slate-300">Category</span>
+                <span className="mb-1 block text-xs text-slate-300">
+                  Category
+                </span>
                 <select
                   value={category}
                   onChange={(e) => setCategory(e.target.value)}
@@ -314,10 +312,28 @@ export function MentorDeskPage() {
               </label>
 
               <label className="block">
-                <span className="mb-1 block text-xs text-slate-300">Credits</span>
+                <span className="mb-1 block text-xs text-slate-300">Level</span>
+                <select
+                  value={level}
+                  onChange={(e) => setLevel(e.target.value as SkillLevel)}
+                  className="w-full rounded-lg border border-slate-700 bg-[#07090E] px-2.5 py-2 text-sm text-white outline-none focus:border-[#FF5E00]"
+                >
+                  <option value="Beginner">Beginner</option>
+                  <option value="Intermediate">Intermediate</option>
+                  <option value="Advanced">Advanced</option>
+                </select>
+              </label>
+            </div>
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <label className="block">
+                <span className="mb-1 block text-xs text-slate-300">
+                  Credit Cost (1–5 CR)
+                </span>
                 <input
                   type="number"
                   min={1}
+                  max={5}
                   required
                   value={creditCost}
                   onChange={(e) => setCreditCost(Number(e.target.value))}
@@ -326,16 +342,19 @@ export function MentorDeskPage() {
               </label>
 
               <label className="block">
-                <span className="mb-1 block text-xs text-slate-300">Minutes</span>
-                <input
-                  type="number"
-                  min={15}
-                  max={240}
-                  required
+                <span className="mb-1 block text-xs text-slate-300">
+                  Duration (30 or 60 min)
+                </span>
+                <select
                   value={durationMinutes}
-                  onChange={(e) => setDurationMinutes(Number(e.target.value))}
-                  className="w-full rounded-lg border border-slate-700 bg-[#07090E] px-3 py-2 font-mono text-sm text-white outline-none focus:border-[#FF5E00]"
-                />
+                  onChange={(e) =>
+                    setDurationMinutes(Number(e.target.value) === 60 ? 60 : 30)
+                  }
+                  className="w-full rounded-lg border border-slate-700 bg-[#07090E] px-2.5 py-2 font-mono text-sm text-white outline-none focus:border-[#FF5E00]"
+                >
+                  <option value={30}>30 minutes</option>
+                  <option value={60}>60 minutes</option>
+                </select>
               </label>
             </div>
 
@@ -375,7 +394,6 @@ export function MentorDeskPage() {
           </form>
         </HolographicCard>
 
-        {/* Active Stations List */}
         <HolographicCard accent="neutral">
           <h2 className="mb-4 font-display text-sm font-bold text-white uppercase">
             Your Deployed Stations ({myOffers.length})
@@ -385,7 +403,7 @@ export function MentorDeskPage() {
             <div className="h-32 animate-pulse rounded-lg bg-slate-800/50" />
           ) : myOffers.length === 0 ? (
             <p className="py-6 text-center text-xs text-slate-400">
-              You have not deployed any Skill Stations yet.
+              This demo member has not deployed any Skill Stations yet.
             </p>
           ) : (
             <div className="space-y-3">
@@ -400,7 +418,7 @@ export function MentorDeskPage() {
                         {offer.title}
                       </div>
                       <div className="mt-0.5 font-mono text-[11px] text-slate-400">
-                        {offer.category} · {offer.credit_cost} CR ·{' '}
+                        {offer.category} · {offer.level} · {offer.credit_cost} CR ·{' '}
                         {offer.duration_minutes}m
                       </div>
                     </div>

@@ -1,11 +1,11 @@
-import { getSupabaseAdmin } from '../../database/supabase.ts';
+import { demoStore } from '../../database/demoStore.ts';
 import {
   BadRequestError,
   ConflictError,
   ForbiddenError,
   NotFoundError,
 } from '../../utils/errors.ts';
-import type { Booking, Review } from '../../utils/types.ts';
+import type { Review } from '../../utils/types.ts';
 
 export interface CreateReviewInput {
   bookingId: string;
@@ -14,73 +14,79 @@ export interface CreateReviewInput {
 }
 
 export class ReviewsService {
-  async createReview(reviewerId: string, input: CreateReviewInput): Promise<Review> {
-    const supabase = getSupabaseAdmin();
-
-    const { data: bookingData, error: bookingError } = await supabase
-      .from('bookings')
-      .select('*')
-      .eq('id', input.bookingId)
-      .maybeSingle();
-
-    if (bookingError) {
-      throw new Error(`Failed to fetch booking: ${bookingError.message}`);
-    }
-    if (!bookingData) {
+  async createReview(
+    reviewerId: string,
+    input: CreateReviewInput
+  ): Promise<{ review: Review; averageRating: number; ratingCount: number }> {
+    const booking = demoStore.bookings.get(input.bookingId);
+    if (!booking) {
       throw new NotFoundError('Booking not found');
     }
 
-    const booking = bookingData as Booking;
-
-    if (booking.learner_id !== reviewerId && booking.mentor_id !== reviewerId) {
-      throw new ForbiddenError('Only booking participants can submit a review');
+    if (booking.learner_id !== reviewerId) {
+      throw new ForbiddenError(
+        'Only the learner of a completed session can submit a rating'
+      );
     }
 
-    if (booking.status !== 'COMPLETED') {
+    if (booking.status !== 'Completed') {
       throw new BadRequestError(
-        'Reviews can only be submitted after a booking is COMPLETED',
+        'Ratings can only be submitted after a session is Completed',
         'BOOKING_NOT_COMPLETED'
       );
     }
 
-    const revieweeId =
-      reviewerId === booking.learner_id ? booking.mentor_id : booking.learner_id;
-
-    const { data: existingReview } = await supabase
-      .from('reviews')
-      .select('id')
-      .eq('booking_id', input.bookingId)
-      .maybeSingle();
-
-    if (existingReview) {
-      throw new ConflictError('A review has already been submitted for this booking');
+    const existing = Array.from(demoStore.reviews.values()).find(
+      (r) => r.booking_id === input.bookingId
+    );
+    if (existing) {
+      throw new ConflictError('You have already rated this completed session');
     }
 
-    const { data, error } = await supabase
-      .from('reviews')
-      .insert({
-        booking_id: input.bookingId,
-        reviewer_id: reviewerId,
-        reviewee_id: revieweeId,
-        rating: input.rating,
-        comment: input.comment ?? null,
-      })
-      .select('*')
-      .single();
+    const review: Review = {
+      id: demoStore.nextId('rev'),
+      booking_id: input.bookingId,
+      offer_id: booking.offer_id,
+      reviewer_id: reviewerId,
+      reviewee_id: booking.mentor_id,
+      rating: input.rating,
+      comment: input.comment ?? null,
+      created_at: new Date().toISOString(),
+    };
 
-    if (error || !data) {
-      throw new Error(`Failed to create review: ${error?.message}`);
+    demoStore.reviews.set(review.id, review);
+    booking.has_review = true;
+
+    // Dynamically recalculate offer's average_rating
+    const offerReviews = Array.from(demoStore.reviews.values()).filter(
+      (r) => r.offer_id === booking.offer_id
+    );
+    const total = offerReviews.reduce((sum, r) => sum + r.rating, 0);
+    const ratingCount = offerReviews.length;
+    const averageRating = Number((total / ratingCount).toFixed(2));
+
+    const offer = demoStore.offers.get(booking.offer_id);
+    if (offer) {
+      offer.average_rating = averageRating;
+      offer.rating_count = ratingCount;
     }
 
-    await supabase.from('audit_logs').insert({
+    demoStore.auditLogs.push({
+      id: demoStore.nextId('aud'),
       actor_id: reviewerId,
       action: 'REVIEW_CREATED',
       entity_type: 'review',
-      entity_id: (data as Review).id,
-      metadata: { booking_id: input.bookingId, rating: input.rating },
+      entity_id: review.id,
+      metadata: {
+        booking_id: input.bookingId,
+        offer_id: booking.offer_id,
+        rating: input.rating,
+        average_rating: averageRating,
+      },
+      created_at: new Date().toISOString(),
     });
 
-    return data as Review;
+    return { review, averageRating, ratingCount };
   }
 }
 
