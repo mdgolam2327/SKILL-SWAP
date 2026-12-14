@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { motion } from 'framer-motion';
 import {
@@ -15,6 +15,7 @@ import { HolographicCard } from '../../components/effects/HolographicCard.tsx';
 import { useSound } from '../../hooks/useSound.ts';
 import { apiRequest } from '../../lib/api.ts';
 import { useAuthStore } from '../../stores/useAuthStore.ts';
+import { useOverlayStore } from '../../stores/useOverlayStore.ts';
 import type { Booking, OfferTimeSlot, SkillOffer } from '../../types/domain.ts';
 import { useAiAssistantDrawer } from '../ai-assistant/AiMentorAssistant.tsx';
 import {
@@ -56,9 +57,31 @@ export function MarketplacePage() {
   } | null>(null);
 
   const activeMemberId = useAuthStore((s) => s.activeMemberId);
+  const activeOverlay = useOverlayStore((s) => s.activeOverlay);
+  const openOverlay = useOverlayStore((s) => s.openOverlay);
+  const closeOverlay = useOverlayStore((s) => s.closeOverlay);
   const { play } = useSound();
-  const openAiDrawer = useAiAssistantDrawer((s) => s.open);
+  const openAiDrawer = useAiAssistantDrawer().open;
   const queryClient = useQueryClient();
+
+  useEffect(() => {
+    if (selectedOffer && activeOverlay !== 'booking-modal') {
+      setSelectedOffer(null);
+    }
+  }, [activeOverlay, selectedOffer]);
+
+  useEffect(() => {
+    if (!selectedOffer) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        play('buttonClick');
+        setSelectedOffer(null);
+        closeOverlay('booking-modal');
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [selectedOffer, closeOverlay, play]);
 
   const queryParams = new URLSearchParams();
   if (category !== 'All') queryParams.set('category', category);
@@ -89,6 +112,7 @@ export function MarketplacePage() {
       });
       setSelectedOffer(null);
       setSelectedSlotId('');
+      closeOverlay('booking-modal');
       void queryClient.invalidateQueries({ queryKey: ['offers'] });
       void queryClient.invalidateQueries({ queryKey: ['wallet'] });
       void queryClient.invalidateQueries({ queryKey: ['demo-members'] });
@@ -283,6 +307,7 @@ export function MarketplacePage() {
                         setBookingFeedback(null);
                         setSelectedOffer(offer);
                         setSelectedSlotId(openSlots[0]?.id ?? '');
+                        openOverlay('booking-modal');
                       }}
                       className="w-full rounded-lg border border-[#00F0FF]/40 bg-[#00F0FF]/15 py-2 font-display text-xs font-semibold tracking-wider text-[#00F0FF] uppercase transition hover:bg-[#00F0FF]/25 disabled:cursor-not-allowed disabled:border-slate-700 disabled:bg-slate-800/60 disabled:text-slate-400"
                     >
@@ -302,8 +327,19 @@ export function MarketplacePage() {
 
       {/* Concrete Time Slot Booking Modal */}
       {selectedOffer && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
-          <HolographicCard accent="cyan" className="w-full max-w-md">
+        <div
+          onClick={() => {
+            play('buttonClick');
+            setSelectedOffer(null);
+            closeOverlay('booking-modal');
+          }}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+        >
+          <HolographicCard
+            accent="cyan"
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md"
+          >
             <div className="mb-4 flex items-center justify-between">
               <h3 className="font-display text-base font-bold text-white">
                 CHOOSE TIME SLOT
@@ -313,6 +349,7 @@ export function MarketplacePage() {
                 onClick={() => {
                   play('buttonClick');
                   setSelectedOffer(null);
+                  closeOverlay('booking-modal');
                 }}
                 className="text-slate-400 hover:text-white"
               >
@@ -374,6 +411,7 @@ export function MarketplacePage() {
                   onClick={() => {
                     play('buttonClick');
                     setSelectedOffer(null);
+                    closeOverlay('booking-modal');
                   }}
                   className="flex-1 rounded-lg border border-slate-700 py-2 text-xs font-medium text-slate-300 hover:bg-slate-800"
                 >

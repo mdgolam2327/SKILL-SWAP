@@ -7,11 +7,12 @@ import {
   UserCircle2,
   Wallet,
 } from 'lucide-react';
-import { NavLink, Outlet } from 'react-router';
+import { NavLink, Outlet, useLocation } from 'react-router';
 import { audioEngine } from '../../audio/AudioEngine.ts';
 import { AiMentorAssistant } from '../../features/ai-assistant/AiMentorAssistant.tsx';
 import { useSound } from '../../hooks/useSound.ts';
 import { useAudioStore } from '../../stores/useAudioStore.ts';
+import { useOverlayStore } from '../../stores/useOverlayStore.ts';
 import { ArenaCanvas } from '../effects/ArenaCanvas.tsx';
 import { HudNavbar } from './HudNavbar.tsx';
 
@@ -25,8 +26,14 @@ const NAV_ITEMS = [
 
 export function CyberHudLayout() {
   const { play } = useSound();
+  const { pathname } = useLocation();
   const isEnabled = useAudioStore((s) => s.isEnabled);
   const isMuted = useAudioStore((s) => s.isMuted);
+  const closeOverlay = useOverlayStore((s) => s.closeOverlay);
+
+  useEffect(() => {
+    closeOverlay();
+  }, [pathname, closeOverlay]);
 
   useEffect(() => {
     const handleGlobalClick = (e: MouseEvent) => {
@@ -63,7 +70,10 @@ export function CyberHudLayout() {
                   key={item.to}
                   to={item.to}
                   end={item.to === '/'}
-                  onClick={() => play('navWhoosh')}
+                  onClick={() => {
+                    closeOverlay();
+                    play('navWhoosh');
+                  }}
                   className={({ isActive }) =>
                     `flex shrink-0 items-center gap-2.5 rounded-lg px-3 py-2.5 text-xs font-medium transition-all ${
                       isActive

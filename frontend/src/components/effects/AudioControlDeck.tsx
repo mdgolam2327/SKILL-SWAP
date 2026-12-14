@@ -1,11 +1,15 @@
-import { useState } from 'react';
+import { useEffect, useRef } from 'react';
 import { SlidersHorizontal, Volume2, VolumeX } from 'lucide-react';
-import { useAudioStore } from '../../stores/useAudioStore.ts';
 import { useSound } from '../../hooks/useSound.ts';
+import { useAudioStore } from '../../stores/useAudioStore.ts';
+import { useOverlayStore } from '../../stores/useOverlayStore.ts';
 
 export function AudioControlDeck() {
-  const [open, setOpen] = useState(false);
+  const containerRef = useRef<HTMLDivElement | null>(null);
   const { play } = useSound();
+  const open = useOverlayStore((s) => s.activeOverlay === 'audio-mixer');
+  const toggleOverlay = useOverlayStore((s) => s.toggleOverlay);
+  const closeOverlay = useOverlayStore((s) => s.closeOverlay);
 
   const {
     isEnabled,
@@ -20,6 +24,32 @@ export function AudioControlDeck() {
     setEffectsVolume,
   } = useAudioStore();
 
+  useEffect(() => {
+    if (!open) return;
+
+    const handleMouseDown = (e: MouseEvent) => {
+      if (
+        containerRef.current &&
+        !containerRef.current.contains(e.target as Node)
+      ) {
+        closeOverlay('audio-mixer');
+      }
+    };
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        closeOverlay('audio-mixer');
+      }
+    };
+
+    document.addEventListener('mousedown', handleMouseDown);
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handleMouseDown);
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [open, closeOverlay]);
+
   const channels = [
     { label: 'Master', value: masterVolume, onChange: setMasterVolume },
     { label: 'UI', value: uiVolume, onChange: setUiVolume },
@@ -27,11 +57,14 @@ export function AudioControlDeck() {
   ];
 
   return (
-    <div className="relative flex items-center gap-2">
+    <div ref={containerRef} className="relative flex items-center gap-2">
       {!isEnabled ? (
         <button
           type="button"
-          onClick={() => void enableAudio()}
+          onClick={() => {
+            closeOverlay();
+            void enableAudio();
+          }}
           className="flex items-center gap-1.5 rounded-lg border border-[#00F0FF]/40 bg-[#00F0FF]/10 px-3 py-1.5 text-xs font-semibold tracking-wider text-[#00F0FF] uppercase transition hover:bg-[#00F0FF]/20"
         >
           <Volume2 className="h-3.5 w-3.5" />
@@ -42,6 +75,7 @@ export function AudioControlDeck() {
           <button
             type="button"
             onClick={() => {
+              closeOverlay();
               toggleMute();
             }}
             aria-label={isMuted ? 'Unmute audio' : 'Mute audio'}
@@ -58,7 +92,7 @@ export function AudioControlDeck() {
             type="button"
             onClick={() => {
               play('buttonClick');
-              setOpen((prev) => !prev);
+              toggleOverlay('audio-mixer');
             }}
             aria-label="Audio channel mixer"
             className="flex h-8 items-center gap-1.5 rounded-lg border border-slate-700/80 bg-[#0F1420] px-2.5 text-xs text-slate-300 transition hover:border-[#00F0FF]/50 hover:text-[#00F0FF]"

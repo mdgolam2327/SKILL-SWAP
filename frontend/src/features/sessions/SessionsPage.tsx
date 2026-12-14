@@ -1,15 +1,19 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Award, CalendarClock, Lock, Star, X } from 'lucide-react';
 import { HolographicCard } from '../../components/effects/HolographicCard.tsx';
 import { useSound } from '../../hooks/useSound.ts';
 import { apiRequest } from '../../lib/api.ts';
 import { useAuthStore } from '../../stores/useAuthStore.ts';
+import { useOverlayStore } from '../../stores/useOverlayStore.ts';
 import type { Booking } from '../../types/domain.ts';
 import { BookingRefundButton } from '../bookings/BookingRefundButton.tsx';
 
 export function SessionsPage() {
   const activeMemberId = useAuthStore((s) => s.activeMemberId);
+  const activeOverlay = useOverlayStore((s) => s.activeOverlay);
+  const openOverlay = useOverlayStore((s) => s.openOverlay);
+  const closeOverlay = useOverlayStore((s) => s.closeOverlay);
   const { play } = useSound();
   const queryClient = useQueryClient();
 
@@ -20,6 +24,25 @@ export function SessionsPage() {
   const [reviewTarget, setReviewTarget] = useState<Booking | null>(null);
   const [rating, setRating] = useState(5);
   const [comment, setComment] = useState('');
+
+  useEffect(() => {
+    if (reviewTarget && activeOverlay !== 'review-modal') {
+      setReviewTarget(null);
+    }
+  }, [activeOverlay, reviewTarget]);
+
+  useEffect(() => {
+    if (!reviewTarget) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        play('buttonClick');
+        setReviewTarget(null);
+        closeOverlay('review-modal');
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [reviewTarget, closeOverlay, play]);
 
   const { data, isLoading } = useQuery({
     queryKey: ['bookings', activeMemberId],
@@ -102,6 +125,7 @@ export function SessionsPage() {
       setReviewTarget(null);
       setComment('');
       setRating(5);
+      closeOverlay('review-modal');
       invalidateAll();
     },
     onError: (err) => {
@@ -302,6 +326,7 @@ export function SessionsPage() {
                           onClick={() => {
                             play('buttonClick');
                             setReviewTarget(b);
+                            openOverlay('review-modal');
                           }}
                           className="flex items-center gap-1 rounded-md border border-[#00F0FF]/40 bg-[#00F0FF]/15 px-2.5 py-1 text-xs font-medium text-[#00F0FF] hover:bg-[#00F0FF]/25"
                         >
@@ -325,15 +350,29 @@ export function SessionsPage() {
 
       {/* Rating Modal */}
       {reviewTarget && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
-          <HolographicCard accent="cyan" className="w-full max-w-md">
+        <div
+          onClick={() => {
+            play('buttonClick');
+            setReviewTarget(null);
+            closeOverlay('review-modal');
+          }}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+        >
+          <HolographicCard
+            accent="cyan"
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md"
+          >
             <div className="mb-4 flex items-center justify-between">
               <h3 className="font-display text-sm font-bold text-white uppercase">
                 Rate Completed Session
               </h3>
               <button
                 type="button"
-                onClick={() => setReviewTarget(null)}
+                onClick={() => {
+                  setReviewTarget(null);
+                  closeOverlay('review-modal');
+                }}
                 className="text-slate-400 hover:text-white"
               >
                 <X className="h-4 w-4" />

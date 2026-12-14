@@ -1,24 +1,23 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Bot, Clock, Coins, Send, Sparkles, X } from 'lucide-react';
-import { create } from 'zustand';
 import { HolographicCard } from '../../components/effects/HolographicCard.tsx';
 import { useSound } from '../../hooks/useSound.ts';
 import { apiRequest } from '../../lib/api.ts';
 import { useAuthStore } from '../../stores/useAuthStore.ts';
+import { useOverlayStore } from '../../stores/useOverlayStore.ts';
 import type { Booking, SkillOffer } from '../../types/domain.ts';
 
-interface AiDrawerState {
-  isOpen: boolean;
-  open: () => void;
-  close: () => void;
+export function useAiAssistantDrawer() {
+  const isOpen = useOverlayStore((s) => s.activeOverlay === 'ai-mentor');
+  const openOverlay = useOverlayStore((s) => s.openOverlay);
+  const closeOverlay = useOverlayStore((s) => s.closeOverlay);
+  return {
+    isOpen,
+    open: () => openOverlay('ai-mentor'),
+    close: () => closeOverlay('ai-mentor'),
+  };
 }
-
-export const useAiAssistantDrawer = create<AiDrawerState>((set) => ({
-  isOpen: false,
-  open: () => set({ isOpen: true }),
-  close: () => set({ isOpen: false }),
-}));
 
 interface MentorMatchItem {
   offer: SkillOffer;

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Bell,
@@ -8,10 +8,10 @@ import {
   Sparkles,
   Users,
 } from 'lucide-react';
-import { useAiAssistantDrawer } from '../../features/ai-assistant/AiMentorAssistant.tsx';
 import { useSound } from '../../hooks/useSound.ts';
 import { apiRequest } from '../../lib/api.ts';
 import { useAuthStore } from '../../stores/useAuthStore.ts';
+import { useOverlayStore } from '../../stores/useOverlayStore.ts';
 import type {
   DemoMemberSummary,
   Notification,
@@ -23,9 +23,34 @@ import { AudioControlDeck } from '../effects/AudioControlDeck.tsx';
 export function HudNavbar() {
   const { activeMemberId, setActiveMemberId } = useAuthStore();
   const { play } = useSound();
-  const openAiDrawer = useAiAssistantDrawer((s) => s.open);
+  const notifRef = useRef<HTMLDivElement | null>(null);
+  const notifOpen = useOverlayStore((s) => s.activeOverlay === 'notifications');
+  const toggleOverlay = useOverlayStore((s) => s.toggleOverlay);
+  const closeOverlay = useOverlayStore((s) => s.closeOverlay);
   const queryClient = useQueryClient();
-  const [notifOpen, setNotifOpen] = useState(false);
+
+  useEffect(() => {
+    if (!notifOpen) return;
+
+    const handleMouseDown = (e: MouseEvent) => {
+      if (notifRef.current && !notifRef.current.contains(e.target as Node)) {
+        closeOverlay('notifications');
+      }
+    };
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        closeOverlay('notifications');
+      }
+    };
+
+    document.addEventListener('mousedown', handleMouseDown);
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handleMouseDown);
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [notifOpen, closeOverlay]);
 
   const { data: membersData } = useQuery({
     queryKey: ['demo-members'],
@@ -145,8 +170,11 @@ export function HudNavbar() {
               name="demoMemberId"
               aria-label="Demo Member Switcher"
               value={activeMemberId}
+              onMouseDown={() => closeOverlay()}
+              onFocus={() => closeOverlay()}
               onChange={(e) => {
                 play('navWhoosh');
+                closeOverlay();
                 setActiveMemberId(e.target.value);
               }}
               className="bg-transparent text-xs font-medium text-white outline-none"
@@ -175,6 +203,7 @@ export function HudNavbar() {
             disabled={resetMutation.isPending}
             onClick={() => {
               play('buttonClick');
+              closeOverlay();
               resetMutation.mutate();
             }}
             className="flex items-center gap-1.5 rounded-lg border border-[#FF5E00]/45 bg-[#FF5E00]/10 px-2.5 py-1.5 text-xs font-semibold text-[#FF5E00] transition hover:bg-[#FF5E00]/20 disabled:opacity-50"
@@ -189,7 +218,7 @@ export function HudNavbar() {
             type="button"
             onClick={() => {
               play('buttonClick');
-              openAiDrawer();
+              toggleOverlay('ai-mentor');
             }}
             className="flex items-center gap-1.5 rounded-lg border border-[#00F0FF]/40 bg-[#00F0FF]/10 px-2.5 py-1.5 text-xs font-semibold text-[#00F0FF] transition hover:bg-[#00F0FF]/20"
           >
@@ -199,12 +228,12 @@ export function HudNavbar() {
 
           <AudioControlDeck />
 
-          <div className="relative">
+          <div ref={notifRef} className="relative">
             <button
               type="button"
               onClick={() => {
                 play('buttonClick');
-                setNotifOpen((prev) => !prev);
+                toggleOverlay('notifications');
               }}
               aria-label="Notifications"
               className="relative flex h-8 w-8 items-center justify-center rounded-lg border border-slate-700/80 bg-[#0F1420] text-slate-300 transition hover:border-[#00F0FF]/50 hover:text-[#00F0FF]"
