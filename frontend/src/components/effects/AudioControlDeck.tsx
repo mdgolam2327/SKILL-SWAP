@@ -93,6 +93,8 @@ export function AudioControlDeck() {
                   </span>
                 </div>
                 <input
+                  id={`audio-channel-${ch.label.toLowerCase()}`}
+                  name={`audioChannel${ch.label}`}
                   type="range"
                   min={0}
                   max={1}

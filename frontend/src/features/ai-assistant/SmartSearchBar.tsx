@@ -128,6 +128,8 @@ export function SmartSearchBar({
           <div className="relative">
             <Search className="absolute top-2.5 left-3 h-4 w-4 text-slate-500" />
             <input
+              id="marketplace-search"
+              name="marketplaceSearch"
               type="text"
               value={search}
               onChange={(e) => onSearchChange(e.target.value)}
@@ -139,6 +141,8 @@ export function SmartSearchBar({
           <div className="relative">
             <Filter className="absolute top-2.5 left-3 h-4 w-4 text-slate-500" />
             <select
+              id="marketplace-category-filter"
+              name="marketplaceCategory"
               aria-label="Filter by category"
               value={category}
               onChange={(e) => {
@@ -158,6 +162,8 @@ export function SmartSearchBar({
           <div className="relative">
             <Layers className="absolute top-2.5 left-3 h-4 w-4 text-slate-500" />
             <select
+              id="marketplace-level-filter"
+              name="marketplaceLevel"
               aria-label="Filter by level"
               value={level}
               onChange={(e) => {
@@ -176,6 +182,8 @@ export function SmartSearchBar({
           <div className="relative">
             <ArrowUpDown className="absolute top-2.5 left-3 h-4 w-4 text-slate-500" />
             <select
+              id="marketplace-sort"
+              name="marketplaceSort"
               aria-label="Sort offers"
               value={sort}
               onChange={(e) => {
@@ -200,6 +208,8 @@ export function SmartSearchBar({
             <div className="relative flex-1">
               <Sparkles className="absolute top-2.5 left-3 h-4 w-4 text-[#00F0FF]" />
               <input
+                id="ai-smart-search-query"
+                name="aiSmartSearchQuery"
                 type="text"
                 value={aiQuery}
                 onChange={(e) => setAiQuery(e.target.value)}

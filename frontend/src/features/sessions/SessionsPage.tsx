@@ -371,6 +371,8 @@ export function SessionsPage() {
                   Comment (optional)
                 </span>
                 <textarea
+                  id="session-review-comment"
+                  name="reviewComment"
                   rows={3}
                   value={comment}
                   onChange={(e) => setComment(e.target.value)}

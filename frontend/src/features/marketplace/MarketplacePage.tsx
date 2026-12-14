@@ -347,6 +347,7 @@ export function MarketplacePage() {
                       {new Date(slot.start_time).toLocaleString()}
                     </span>
                     <input
+                      id={`booking-slot-${slot.id}`}
                       type="radio"
                       name="slotId"
                       value={slot.id}

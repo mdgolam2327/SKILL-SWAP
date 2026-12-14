@@ -147,6 +147,8 @@ export function AiMentorAssistant() {
               Describe what you want to learn (English or বাংলা)
             </span>
             <textarea
+              id="ai-mentor-goal"
+              name="aiMentorGoal"
               rows={3}
               required
               minLength={3}
@@ -240,6 +242,9 @@ export function AiMentorAssistant() {
                 {bookingOfferId === item.offer.id && (
                   <div className="mt-3 space-y-2 border-t border-slate-800 pt-3">
                     <select
+                      id={`ai-match-slot-${item.offer.id}`}
+                      name="aiMatchSlotId"
+                      aria-label="Select time slot"
                       value={selectedSlotId}
                       onChange={(e) => setSelectedSlotId(e.target.value)}
                       className="w-full rounded border border-slate-700 bg-[#07090E] px-2.5 py-1.5 font-mono text-xs text-white outline-none focus:border-[#00F0FF]"

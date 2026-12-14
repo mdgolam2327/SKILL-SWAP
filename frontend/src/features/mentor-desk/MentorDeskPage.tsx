@@ -239,6 +239,8 @@ export function MentorDeskPage() {
             </div>
             <div className="flex flex-col gap-2 sm:flex-row">
               <input
+                id="mentor-ai-notes"
+                name="mentorAiNotes"
                 type="text"
                 value={aiNotes}
                 onChange={(e) => setAiNotes(e.target.value)}
@@ -268,6 +270,8 @@ export function MentorDeskPage() {
                 Station Title
               </span>
               <input
+                id="offer-title"
+                name="offerTitle"
                 type="text"
                 required
                 minLength={3}
@@ -283,6 +287,8 @@ export function MentorDeskPage() {
                 Description
               </span>
               <textarea
+                id="offer-description"
+                name="offerDescription"
                 rows={3}
                 required
                 minLength={10}
@@ -299,6 +305,8 @@ export function MentorDeskPage() {
                   Category
                 </span>
                 <select
+                  id="offer-category"
+                  name="offerCategory"
                   value={category}
                   onChange={(e) => setCategory(e.target.value)}
                   className="w-full rounded-lg border border-slate-700 bg-[#07090E] px-2.5 py-2 text-sm text-white outline-none focus:border-[#FF5E00]"
@@ -314,6 +322,8 @@ export function MentorDeskPage() {
               <label className="block">
                 <span className="mb-1 block text-xs text-slate-300">Level</span>
                 <select
+                  id="offer-level"
+                  name="offerLevel"
                   value={level}
                   onChange={(e) => setLevel(e.target.value as SkillLevel)}
                   className="w-full rounded-lg border border-slate-700 bg-[#07090E] px-2.5 py-2 text-sm text-white outline-none focus:border-[#FF5E00]"
@@ -331,6 +341,8 @@ export function MentorDeskPage() {
                   Credit Cost (1–5 CR)
                 </span>
                 <input
+                  id="offer-credit-cost"
+                  name="offerCreditCost"
                   type="number"
                   min={1}
                   max={5}
@@ -346,6 +358,8 @@ export function MentorDeskPage() {
                   Duration (30 or 60 min)
                 </span>
                 <select
+                  id="offer-duration"
+                  name="offerDuration"
                   value={durationMinutes}
                   onChange={(e) =>
                     setDurationMinutes(Number(e.target.value) === 60 ? 60 : 30)
@@ -363,6 +377,8 @@ export function MentorDeskPage() {
                 Availability Tags (comma-separated)
               </span>
               <input
+                id="offer-availability-tags"
+                name="offerAvailabilityTags"
                 type="text"
                 value={tagsText}
                 onChange={(e) => setTagsText(e.target.value)}

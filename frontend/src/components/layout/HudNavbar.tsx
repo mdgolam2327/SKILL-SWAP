@@ -141,6 +141,8 @@ export function HudNavbar() {
           <div className="flex items-center gap-1.5 rounded-lg border border-[#00F0FF]/35 bg-[#0F1420] px-2.5 py-1">
             <Users className="h-3.5 w-3.5 text-[#00F0FF]" />
             <select
+              id="demo-member-switcher"
+              name="demoMemberId"
               aria-label="Demo Member Switcher"
               value={activeMemberId}
               onChange={(e) => {
